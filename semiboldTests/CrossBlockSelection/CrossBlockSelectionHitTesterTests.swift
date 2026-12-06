@@ -3,37 +3,8 @@ import UIKit
 
 @testable import semibold
 
-/// Validates `tasks/NO-010.md` §4's required feasibility spike before the
-/// rest of this brief (`01-cross-block-selection-core`) was built on top
-/// of it: "착수 전 `closestPosition(to:)` 기반 접근이 실제로 동작하는지
-/// 작은 스파이크로 먼저 검증한다."
-///
-/// **What this confirms.** `UITextView.closestPosition(to:)` is a pure
-/// text-layout (TextKit) query — it only needs a point already expressed
-/// in the text view's own coordinate space, a laid-out `textContainer`,
-/// and no window membership or live responder chain at all. Converting a
-/// touch point from an arbitrary shared coordinate space (here, a plain
-/// container `UIView` standing in for `CrossBlockSelectionOverlay`'s host
-/// view) into each candidate block's own space is just
-/// `UIView.convert(_:to:)` across the normal view hierarchy — also no
-/// window required, since `convert` walks `superview` frame transforms,
-/// not window-relative screen coordinates.
-///
-/// **What this does NOT confirm** (and isn't claimed to) — whether this
-/// overlay's `UILongPressGestureRecognizer` actually coexists cleanly with
-/// each block's own native long-press/pan recognizers at the moment a
-/// long-press turns into a drag, without a visible flash of native
-/// selection UI. That's a live-touch/responder-chain question this
-/// unit-test-only target can't simulate (`CrossBlockSelectionOverlay`'s
-/// doc comment) — flagged for manual/device verification, not silently
-/// assumed to work because the math below does.
 @MainActor
 struct CrossBlockSelectionHitTesterTests {
-    /// Builds a `UITextView` configured the same way
-    /// `ParagraphTextField.makeUIView` configures every block's text view,
-    /// with a fixed width (so wrapping is deterministic) and a forced
-    /// layout pass — `closestPosition(to:)`/`caretRect(for:)` both need
-    /// `textContainer` to have actually laid out its glyphs at least once.
     private func makeConfiguredTextView(text: String, frame: CGRect) -> UITextView {
         let textView = UITextView(frame: frame)
         textView.text = text
@@ -84,9 +55,6 @@ struct CrossBlockSelectionHitTesterTests {
         let textView = makeConfiguredTextView(text: "Block text", frame: CGRect(x: 20, y: 100, width: 260, height: 40))
         container.addSubview(textView)
 
-        // A point 10pt into the text view, expressed in the container's
-        // coordinate space (as a touch delivered to an overlay sitting
-        // above the whole list would be).
         let pointInContainer = CGPoint(x: 30, y: 110)
         let pointInTextView = container.convert(pointInContainer, to: textView)
 
@@ -124,13 +92,11 @@ struct CrossBlockSelectionHitTesterTests {
         container.addSubview(blockB)
         let candidates = [(blockId: "A", textView: blockA), (blockId: "B", textView: blockB)]
 
-        // The 10pt gap is y = 40...50 — y=44 is nearer A's bottom edge.
         let nearA = CrossBlockSelectionHitTester.location(
             forPoint: CGPoint(x: 10, y: 44), in: container, candidates: candidates
         )
         #expect(nearA?.blockId == "A")
 
-        // y=47 is nearer B's top edge.
         let nearB = CrossBlockSelectionHitTester.location(
             forPoint: CGPoint(x: 10, y: 47), in: container, candidates: candidates
         )
@@ -166,8 +132,6 @@ struct CrossBlockSelectionHitTesterTests {
         container.addSubview(blockB)
         let candidates = [(blockId: "A", textView: blockA), (blockId: "B", textView: blockB)]
 
-        // Far to the right of "Hi"'s short text, but still vertically
-        // inside blockA's own frame.
         let location = CrossBlockSelectionHitTester.location(
             forPoint: CGPoint(x: 280, y: 20), in: container, candidates: candidates
         )

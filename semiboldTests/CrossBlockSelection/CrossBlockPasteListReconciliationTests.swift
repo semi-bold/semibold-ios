@@ -5,24 +5,6 @@ import UniformTypeIdentifiers
 
 @testable import semibold
 
-/// Split out of `CrossBlockPasteActionTests` (same `file_length`-headroom
-/// precedent as `CrossBlockCutListReconciliationTests`) — covers the
-/// `04-paste-same-different-document` brief's list-structure acceptance
-/// criteria:
-/// - Common invariant 6 — pasted items that shared one `listGroupId` in
-///   the original still share exactly one (newly created) group.
-/// - C3/common invariant 7 — a pasted range whose first block starts at
-///   depth > 0 with no ancestor in the range gets clamped to depth 0,
-///   with every other pasted block keeping its original relative depth
-///   difference from that first block.
-/// - `semiboldTests/ListBlock/README.md` common invariant 6 — adjacent
-///   blocks never differ by more than one depth level after the paste,
-///   including at the two edges the inserted range creates (the group-
-///   merge half of that edge check; the numeric depth-clamp branch of
-///   `reconcileAdjacentListBlocks` specifically firing on a paste's
-///   TRAILING edge is covered separately in
-///   `CrossBlockPasteDepthClampTests` — split out once more to stay
-///   under SwiftLint's `file_length`/`type_body_length` limits).
 @MainActor
 struct CrossBlockPasteListReconciliationTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -97,7 +79,6 @@ struct CrossBlockPasteListReconciliationTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // Two list items that shared `original-group` in the source document.
         let payload = BlockClipboardPayload(
             items: [
                 DocumentItem(
@@ -129,11 +110,9 @@ struct CrossBlockPasteListReconciliationTests {
         #expect(pasted.count == 2)
         let newGroupId = try #require(pasted[0].listGroupId)
         #expect(pasted[1].listGroupId == newGroupId)
-        // Never the original group's id — a brand-new group was created.
         #expect(newGroupId != "original-group")
         #expect(try listGroupRepository.find(id: newGroupId)?.documentId == document.id)
         #expect(try listGroupRepository.find(id: newGroupId)?.listType == TextItemKind.bulletedListItem)
-        // Exactly one group now exists for the pasted pair, persisted.
         #expect(try documentItemRepository.find(id: pasted[0].id)?.listGroupId == newGroupId)
         #expect(try documentItemRepository.find(id: pasted[1].id)?.listGroupId == newGroupId)
     }
@@ -155,8 +134,6 @@ struct CrossBlockPasteListReconciliationTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // Selection started mid-list at depth 2 (its depth-0/1 ancestors
-        // were outside the selection) — depth 2→3→2, same group throughout.
         let payload = BlockClipboardPayload(
             items: [
                 DocumentItem(
@@ -189,13 +166,10 @@ struct CrossBlockPasteListReconciliationTests {
         )
 
         #expect(pasted.count == 3)
-        // First block clamped from depth 2 to depth 0; the rest keep their
-        // original relative difference from it (2→3→2 becomes 0→1→0).
         #expect(pasted[0].depth == 0)
         #expect(pasted[1].depth == 1)
         #expect(pasted[2].depth == 0)
 
-        // Persisted depths agree with in-memory state.
         #expect(try documentItemRepository.find(id: pasted[0].id)?.depth == 0)
         #expect(try documentItemRepository.find(id: pasted[1].id)?.depth == 1)
         #expect(try documentItemRepository.find(id: pasted[2].id)?.depth == 0)
@@ -216,8 +190,6 @@ struct CrossBlockPasteListReconciliationTests {
             ListGroup(documentId: document.id, listType: TextItemKind.bulletedListItem)
         )
 
-        // One existing depth-0 list item; pasting will land right after it,
-        // immediately before a plain paragraph.
         let before = try createItem(
             documentId: document.id, orderKey: OrderKey.between(nil, nil), depth: 0, listGroupId: existingGroup.id,
             textKind: TextItemKind.bulletedListItem, plainText: "before",
@@ -232,15 +204,6 @@ struct CrossBlockPasteListReconciliationTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // The pasted range's own first/last blocks are both depth 0 of the
-        // SAME listType as `before`/`after`, but a different (soon to be
-        // newly created) group — pasting between two members of one
-        // existing group with no depth gap at either edge still exercises
-        // the reconciliation call; the group split is the thing actually
-        // under test here, since both pasted edges start/end at depth 0
-        // already (no clamp needed) and should merge into the surrounding
-        // group rather than leaving three groups of the same kind
-        // array-adjacent.
         let payload = BlockClipboardPayload(
             items: [
                 DocumentItem(
@@ -263,14 +226,9 @@ struct CrossBlockPasteListReconciliationTests {
         #expect(pasted.count == 1)
         #expect(viewModel.items.map(\.id) == [before.id, pasted[0].id, after.id])
 
-        // Common invariant 6 (ListBlock/README.md) — adjacent depth gap ≤ 1
-        // at both edges the paste created.
         #expect(abs(viewModel.depth(forItemId: before.id) - viewModel.depth(forItemId: pasted[0].id)) <= 1)
         #expect(abs(viewModel.depth(forItemId: pasted[0].id) - viewModel.depth(forItemId: after.id)) <= 1)
 
-        // The three same-kind, now-array-adjacent blocks end up in exactly
-        // one group rather than splitting into separate groups either side
-        // of the pasted block.
         let beforeGroup = try #require(try documentItemRepository.find(id: before.id)?.listGroupId)
         let pastedGroup = try #require(try documentItemRepository.find(id: pasted[0].id)?.listGroupId)
         let afterGroup = try #require(try documentItemRepository.find(id: after.id)?.listGroupId)
@@ -294,9 +252,6 @@ struct CrossBlockPasteListReconciliationTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // Pasted range's own first block starts at depth 2 with no ancestor
-        // in the range (C3) — without the clamp this would land right after
-        // a depth-0 paragraph and violate the adjacency invariant.
         let payload = BlockClipboardPayload(
             items: [
                 DocumentItem(

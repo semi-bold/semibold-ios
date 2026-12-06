@@ -5,18 +5,6 @@ import UniformTypeIdentifiers
 
 @testable import semibold
 
-/// Tests for the `03-copy-action` brief — `DetailViewModel.copySelectionToClipboard(range:)`/
-/// `.cutSelectionToClipboard(range:)`, called directly (no
-/// `UIEditMenuInteraction`/menu UI involved at all, per AC1's own
-/// parenthetical) against a throwaway in-memory database, the same way
-/// `DetailViewModelTests` exercises every other editor action.
-///
-/// The main scenario below (`fullAndBoundaryBlocksSerializeCorrectly`)
-/// reuses `CrossBlockSelection/README.md`'s own worked example verbatim —
-/// a paragraph, then two bulleted list items sharing one `ListGroup`, with
-/// the selection starting mid-word in the paragraph and ending mid-word in
-/// the last list item — so this suite and the README stay checkable
-/// against each other.
 @MainActor
 struct CrossBlockCopyActionTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -35,10 +23,6 @@ struct CrossBlockCopyActionTests {
         )
     }
 
-    /// A throwaway, uniquely-named pasteboard per test — never
-    /// `UIPasteboard.general` — matching `BlockClipboardPayloadTests`'
-    /// precedent so a test run never touches the host device/simulator's
-    /// real clipboard.
     private func makeTestPasteboard(name: String) -> UIPasteboard {
         guard let pasteboard = UIPasteboard(name: .init(name), create: true) else {
             Issue.record("Could not create a throwaway test pasteboard")
@@ -108,7 +92,6 @@ struct CrossBlockCopyActionTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // "world" (offset 6) in A through "item" (offset 4) in C.
         let range = CrossBlockSelectionRange(
             start: DocumentTextLocation(blockId: itemA.id, offset: 6),
             end: DocumentTextLocation(blockId: itemC.id, offset: 4)
@@ -121,34 +104,25 @@ struct CrossBlockCopyActionTests {
         let textByItemId = Dictionary(uniqueKeysWithValues: write.payload.textContents.map { ($0.itemId, $0) })
         let itemsById = Dictionary(uniqueKeysWithValues: write.payload.items.map { ($0.id, $0) })
 
-        // AC2 — boundary block A: only the selected substring, same kind.
         #expect(textByItemId[itemA.id]?.plainText == "world")
         #expect(textByItemId[itemA.id]?.textKind == TextItemKind.paragraph)
 
-        // AC1 — fully selected block B: identical kind/style/text to the original.
         #expect(textByItemId[itemB.id]?.plainText == "item one")
         #expect(textByItemId[itemB.id]?.textKind == TextItemKind.bulletedListItem)
         #expect(itemsById[itemB.id]?.depth == 0)
         #expect(itemsById[itemB.id]?.listGroupId == group.id)
 
-        // AC2 — boundary block C: only "item" kept, heading-level-style metadata
-        // (here, list kind + depth) preserved even though the text is trimmed.
         #expect(textByItemId[itemC.id]?.plainText == "item")
         #expect(textByItemId[itemC.id]?.textKind == TextItemKind.bulletedListItem)
         #expect(itemsById[itemC.id]?.depth == 1)
         #expect(itemsById[itemC.id]?.listGroupId == group.id)
 
-        // The shared ListGroup is carried over once, verbatim (same id).
         #expect(write.payload.listGroups.count == 1)
         #expect(write.payload.listGroups.first?.id == group.id)
 
-        // AC3 — the payload round-trips through the pasteboard under the
-        // app's own UTType.
         let decoded = try decodedPayload(from: pasteboard)
         #expect(decoded == write.payload)
 
-        // AC4 — the same pasteboard item also carries a MarkdownExporter
-        // Markdown fallback as its plain-text representation.
         let expectedMarkdown = MarkdownExporter.render(
             documentTitle: document.title,
             items: [itemA, itemB, itemC],
@@ -194,7 +168,6 @@ struct CrossBlockCopyActionTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // Only the middle item (Y) of the three-member group is selected.
         let range = CrossBlockSelectionRange(
             start: DocumentTextLocation(blockId: itemY.id, offset: 0),
             end: DocumentTextLocation(blockId: itemY.id, offset: 1)
@@ -204,16 +177,12 @@ struct CrossBlockCopyActionTests {
 
         let write = try viewModel.copySelectionToClipboard(range: range, pasteboard: pasteboard)
 
-        // Only Y is in the copy — X and Z weren't touched by the selection at all.
         #expect(write.payload.items.map(\.id) == [itemY.id])
         #expect(write.payload.items.first?.listGroupId == group.id)
 
-        // The group itself is carried over once, with the exact same id —
-        // no reassignment/merge happens at copy time.
         #expect(write.payload.listGroups.count == 1)
         #expect(write.payload.listGroups.first?.id == group.id)
 
-        // The source document's own group membership is untouched by the copy.
         #expect(try documentItemRepository.find(id: itemX.id)?.listGroupId == group.id)
         #expect(try documentItemRepository.find(id: itemY.id)?.listGroupId == group.id)
         #expect(try documentItemRepository.find(id: itemZ.id)?.listGroupId == group.id)
@@ -263,35 +232,24 @@ struct CrossBlockCopyActionTests {
 
         let write = try viewModel.cutSelectionToClipboard(range: range, pasteboard: pasteboard)
 
-        // Clipboard content is identical to what a plain copy of the same
-        // range would have produced.
         let textByItemId = Dictionary(uniqueKeysWithValues: write.payload.textContents.map { ($0.itemId, $0) })
         #expect(textByItemId[itemA.id]?.plainText == "world")
         #expect(textByItemId[itemB.id]?.plainText == "item one")
         #expect(textByItemId[itemC.id]?.plainText == "item")
 
-        // The fully selected block (B) is gone from the in-memory document…
         #expect(viewModel.items.map(\.id) == [itemA.id, itemC.id, itemD.id])
-        // …and actually removed from storage, not just hidden in memory.
         #expect(try documentItemRepository.allItems(documentId: document.id).map(\.id) == [itemA.id, itemC.id, itemD.id])
 
-        // The two boundary blocks keep their own id/kind, with only the
-        // selected character range removed and the remaining text kept.
         #expect(viewModel.textContent(forItemId: itemA.id).plainText == "Hello ")
         #expect(viewModel.textContent(forItemId: itemA.id).textKind == TextItemKind.paragraph)
         #expect(viewModel.textContent(forItemId: itemC.id).plainText == " two")
         #expect(viewModel.textContent(forItemId: itemC.id).textKind == TextItemKind.bulletedListItem)
         #expect(viewModel.depth(forItemId: itemC.id) == 1)
 
-        // C is still a live member of the group (it wasn't deleted), so the
-        // group itself must still exist.
         #expect(try listGroupRepository.find(id: group.id) != nil)
 
-        // The untouched block outside the selection is exactly as it was.
         #expect(viewModel.textContent(forItemId: itemD.id).plainText == "Untouched")
 
-        // Persisted storage agrees with the in-memory state for the trimmed
-        // boundary blocks too.
         #expect(try textItemRepository.find(itemId: itemA.id)?.plainText == "Hello ")
         #expect(try textItemRepository.find(itemId: itemC.id)?.plainText == " two")
     }
@@ -329,10 +287,6 @@ struct CrossBlockCopyActionTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // Both group members (item2/item3) sit strictly between the
-        // selection's start (end of item1's text) and end (start of
-        // item4's text), so they're fully selected while item1/item4 stay
-        // untouched (zero-length boundary selections at their very edges).
         let range = CrossBlockSelectionRange(
             start: DocumentTextLocation(blockId: item1.id, offset: 3),
             end: DocumentTextLocation(blockId: item4.id, offset: 0)

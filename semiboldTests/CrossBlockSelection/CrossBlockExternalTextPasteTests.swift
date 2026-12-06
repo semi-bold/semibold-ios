@@ -5,27 +5,6 @@ import UniformTypeIdentifiers
 
 @testable import semibold
 
-/// Tests for the `05-external-text-paste` brief —
-/// `DetailViewModel.pasteExternalText(at:pasteboard:)`, called directly
-/// (no `UIEditMenuInteraction`/menu UI involved, same convention as every
-/// other paste/copy test in this directory). Covers:
-/// - AC1 — this path only runs when the pasteboard has no
-///   `com.semibold.blocks-payload` entry (`CrossBlockSelection/README.md`
-///   C4's own precondition).
-/// - AC2 — a multi-line plain-text paste splits into one paragraph block
-///   per line at minimum.
-/// - AC3/AC4 — each line is matched against the existing Markdown-prefix
-///   conversion rules; a match converts to that block kind with the
-///   prefix stripped, a non-match stays a full-text paragraph.
-/// - AC6/README C5/common invariant 8 — confirms (doesn't newly
-///   implement; see this brief's own completion report) that copying
-///   content inside this app and reading the pasteboard's plain-text
-///   representation back out yields valid Markdown.
-///
-/// AC5 (list-prefix runs sharing one new `ListGroup`) is split out into
-/// `CrossBlockExternalPasteGroupingTests.swift` — same
-/// `file_length`-headroom precedent `CrossBlockPasteListReconciliationTests`
-/// already set for the `04` brief's own test suite.
 @MainActor
 struct CrossBlockExternalTextPasteTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -44,8 +23,6 @@ struct CrossBlockExternalTextPasteTests {
         )
     }
 
-    /// A throwaway, uniquely-named pasteboard per test — never
-    /// `UIPasteboard.general`, same precedent as every other paste test.
     private func makeTestPasteboard(name: String) -> UIPasteboard {
         guard let pasteboard = UIPasteboard(name: .init(name), create: true) else {
             Issue.record("Could not create a throwaway test pasteboard")
@@ -100,9 +77,6 @@ struct CrossBlockExternalTextPasteTests {
             items: payload.items, textContents: payload.textContents,
             listGroups: payload.listGroups, textMarks: payload.textMarks
         )
-        // Both representations on the same item, exactly like a real
-        // `copySelectionToClipboard` write — the plain-text one alone
-        // must NOT be enough to trigger this external-text path.
         pasteboard.items = [[
             BlockClipboardPayload.utType.identifier: data,
             UTType.plainText.identifier: Data("Internal".utf8)
@@ -148,7 +122,6 @@ struct CrossBlockExternalTextPasteTests {
         #expect(pastedTexts == ["First line", "Second line", "Third line"])
         #expect(viewModel.items.map(\.id) == [anchor.id] + pasted.map(\.id))
 
-        // Persisted, not just in-memory.
         #expect(try textItemRepository.find(itemId: pasted[0].id)?.plainText == "First line")
         #expect(try documentItemRepository.find(id: pasted[2].id)?.documentId == document.id)
     }
@@ -241,8 +214,6 @@ struct CrossBlockExternalTextPasteTests {
         #expect(contents[2].plainText == "a task")
         #expect(contents[2].isChecked == false)
 
-        // Every pasted list item starts at depth 0 — external text has no
-        // indentation syntax this brief parses to nest on.
         #expect(pasted.allSatisfy { $0.depth == 0 })
     }
 
@@ -281,9 +252,6 @@ struct CrossBlockExternalTextPasteTests {
         let plainTextData = try #require(pasteboard.data(forPasteboardType: UTType.plainText.identifier))
         let plainText = try #require(String(data: plainTextData, encoding: .utf8))
 
-        // Lossily, but faithfully — both blocks' literal text appear as
-        // valid Markdown lines (heading `#`, plain paragraph), not the
-        // app's own JSON shape.
         #expect(plainText.contains("# Title"))
         #expect(plainText.contains("Body text"))
         #expect(!plainText.contains("schemaVersion"))

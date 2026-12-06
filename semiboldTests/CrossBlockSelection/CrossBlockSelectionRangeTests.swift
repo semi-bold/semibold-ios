@@ -3,14 +3,6 @@ import Foundation
 
 @testable import semibold
 
-/// Pure-logic tests for `BlockOrder`/`CrossBlockSelectionRange` — the part
-/// of the cross-block selection mechanism (`01-cross-block-selection-core`
-/// brief, A2/A3) that decides, given an anchor/current `DocumentTextLocation`
-/// pair and the document's block order, which blocks are "전체 선택 블록"
-/// vs "경계 블록" (`CrossBlockSelection/README.md`'s terms) and what each
-/// one's own selected character range is. No `UIKit`/gesture/touch
-/// involvement at all — this is exactly the kind of logic the brief asked
-/// to scope tests toward, given this repo's unit-test-only target.
 @MainActor
 struct CrossBlockSelectionRangeTests {
     // MARK: - BlockOrder
@@ -28,15 +20,11 @@ struct CrossBlockSelectionRangeTests {
     func blockOrderIsOrderedComparesBlockPositionFirst() {
         let order = BlockOrder(blockIds: ["a", "b", "c"])
 
-        // A later block always comes after an earlier block, regardless of
-        // character offset within each.
         #expect(order.isOrdered(DocumentTextLocation(blockId: "a", offset: 99), atOrBefore: DocumentTextLocation(blockId: "b", offset: 0)) == true)
         #expect(order.isOrdered(DocumentTextLocation(blockId: "c", offset: 0), atOrBefore: DocumentTextLocation(blockId: "a", offset: 99)) == false)
 
-        // Same block — offset decides.
         #expect(order.isOrdered(DocumentTextLocation(blockId: "a", offset: 2), atOrBefore: DocumentTextLocation(blockId: "a", offset: 5)) == true)
         #expect(order.isOrdered(DocumentTextLocation(blockId: "a", offset: 5), atOrBefore: DocumentTextLocation(blockId: "a", offset: 2)) == false)
-        // Equal locations: "at or before" is true.
         #expect(order.isOrdered(DocumentTextLocation(blockId: "a", offset: 5), atOrBefore: DocumentTextLocation(blockId: "a", offset: 5)) == true)
     }
 
@@ -90,10 +78,6 @@ struct CrossBlockSelectionRangeTests {
     @Test("A4: dragging from the anchor's block backward into an earlier block normalizes start/end by document order, not drag direction")
     func a4NormalizesWhenCurrentMovesToAnEarlierBlock() throws {
         let order = BlockOrder(blockIds: ["block1", "block2", "block3"])
-        // Anchor sits in the *later* block (block2); the drag then moves
-        // backward (toward the document start) into block1 — an entirely
-        // earlier block, not just "the other end of the same pair" already
-        // covered by `makeSwapsWhenCurrentIsBeforeAnchor` above.
         let anchor = DocumentTextLocation(blockId: "block2", offset: 5)
         let current = DocumentTextLocation(blockId: "block1", offset: 2)
 

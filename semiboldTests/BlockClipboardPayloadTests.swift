@@ -4,10 +4,6 @@ import UniformTypeIdentifiers
 
 @testable import semibold
 
-/// Tests for `BlockClipboardPayload`'s `Codable` conformance, its
-/// schema-extension resilience (`tasks/NO-010.md` §3.1), and its round
-/// trip through `UIPasteboard` under the app's custom
-/// `com.semibold.blocks-payload` UTType.
 struct BlockClipboardPayloadTests {
     private func sampleItems() -> [DocumentItem] {
         [
@@ -102,8 +98,6 @@ struct BlockClipboardPayloadTests {
 
     @Test("Decoding succeeds when only some array keys are missing, leaving the others intact")
     func decodeSucceedsWhenSomeArrayKeysAreMissing() throws {
-        // Simulates a clipboard payload written by an older app version
-        // that doesn't yet know about `listGroups`/`textMarks`.
         let json = """
         {
             "schemaVersion": 1,

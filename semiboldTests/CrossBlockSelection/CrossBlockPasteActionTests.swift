@@ -5,16 +5,6 @@ import UniformTypeIdentifiers
 
 @testable import semibold
 
-/// Tests for the `04-paste-same-different-document` brief —
-/// `DetailViewModel.pasteFromClipboard(at:pasteboard:)`, called directly
-/// (no `UIEditMenuInteraction`/menu UI involved, same convention as copy/
-/// cut). Covers README C1 (same-document paste), C2 (cross-document
-/// paste), and common invariant 5 (every pasted block gets a fresh id).
-/// Invariant 6 (shared `listGroupId`)/C3-invariant 7 (depth clamp)/the
-/// `ListBlock/README.md` adjacency invariant live in
-/// `CrossBlockPasteListReconciliationTests.swift` — split out up front so
-/// this file stays well under SwiftLint's `file_length` warning even with
-/// this brief's full six-AC scope.
 @MainActor
 struct CrossBlockPasteActionTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -33,8 +23,6 @@ struct CrossBlockPasteActionTests {
         )
     }
 
-    /// A throwaway, uniquely-named pasteboard per test — never
-    /// `UIPasteboard.general`, same precedent as `CrossBlockCopyActionTests`.
     private func makeTestPasteboard(name: String) -> UIPasteboard {
         guard let pasteboard = UIPasteboard(name: .init(name), create: true) else {
             Issue.record("Could not create a throwaway test pasteboard")
@@ -63,10 +51,6 @@ struct CrossBlockPasteActionTests {
         return item
     }
 
-    /// Writes `payload` straight into `pasteboard` under this app's own
-    /// UTType, the same shape `copySelectionToClipboard` would have
-    /// produced — lets a paste-only test seed the clipboard directly
-    /// instead of running a full copy first.
     private func seedPasteboard(_ pasteboard: UIPasteboard, with payload: BlockClipboardPayload) throws {
         let data = try BlockClipboardPayload.encode(
             items: payload.items,
@@ -118,7 +102,6 @@ struct CrossBlockPasteActionTests {
         #expect(viewModel.textContent(forItemId: pasted[0].id).plainText == "Pasted")
         #expect(pasted[0].documentId == document.id)
 
-        // Persisted, not just in-memory.
         #expect(try documentItemRepository.find(id: pasted[0].id)?.documentId == document.id)
         #expect(try textItemRepository.find(itemId: pasted[0].id)?.plainText == "Pasted")
     }
@@ -164,12 +147,9 @@ struct CrossBlockPasteActionTests {
 
         #expect(pasted.count == 1)
         #expect(pasted[0].documentId == targetDocument.id)
-        // `offset: 0` inserts before the anchor block.
         #expect(targetViewModel.items.map(\.id) == [pasted[0].id, targetItem.id])
 
-        // Persisted into the target document's own storage.
         #expect(try documentItemRepository.find(id: pasted[0].id)?.documentId == targetDocument.id)
-        // The source document (and its original item) are untouched.
         #expect(try documentItemRepository.find(id: sourceItem.id)?.documentId == sourceDocument.id)
         #expect(pasted[0].id != sourceItem.id)
     }
@@ -268,10 +248,6 @@ struct CrossBlockPasteActionTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // The clipboard payload's mark references the ORIGINAL item id
-        // ("src-1") — the same shape `CrossBlockSelectionClipboardSerializer`
-        // produces when copying a block that carries marks (see
-        // `CrossBlockCutListReconciliationTests.copyClipsBoundaryBlockTextMarksToSelectedRange`).
         let payload = BlockClipboardPayload(
             items: [DocumentItem(id: "src-1", documentId: "other-doc", contentType: "text", orderKey: "01")],
             textContents: [TextContent(itemId: "src-1", textKind: TextItemKind.paragraph, plainText: "Hello world")],
@@ -290,8 +266,6 @@ struct CrossBlockPasteActionTests {
         let newItemId = pasted[0].id
         #expect(newItemId != "src-1")
 
-        // In-memory: `marksByItemId` (populated by `recordPastedMarks`)
-        // points at the NEW pasted item's id, not the original.
         let inMemoryMarks = viewModel.marksByItemId[newItemId] ?? []
         #expect(inMemoryMarks.count == 1)
         let inMemoryMark = try #require(inMemoryMarks.first)
@@ -301,7 +275,6 @@ struct CrossBlockPasteActionTests {
         #expect(inMemoryMark.markType == "bold")
         #expect(viewModel.marksByItemId["src-1"] == nil)
 
-        // Persisted, not just in-memory.
         let persistedMarks = try textMarkRepository.marks(itemId: newItemId)
         #expect(persistedMarks.count == 1)
         let persistedMark = try #require(persistedMarks.first)

@@ -3,20 +3,8 @@ import UIKit
 
 @testable import semibold
 
-/// Tests for `CrossBlockSelectionHighlightGeometry` — turning a
-/// `CrossBlockSelectionRange` into the actual rects
-/// `CrossBlockSelectionOverlay` draws, confirming `CrossBlockSelection
-/// /README.md` common invariants 3/4 hold at the geometry layer: a fully
-/// selected block's highlight covers its whole text, and a boundary
-/// block's highlight only covers its selected sub-range, while every
-/// block keeps its own real `UITextView` layout (so highlights follow
-/// actual line wrapping, not a guessed-at rect).
 @MainActor
 struct CrossBlockSelectionHighlightGeometryTests {
-    /// Three real, narrow `UITextView`s stacked vertically — "narrow"
-    /// so the middle block's text is forced to wrap across more than one
-    /// line, which is what actually exercises `selectionRects(for:)`
-    /// returning more than one rect for a "fully selected" block.
     private func makeThreeBlockFixture() -> (
         container: UIView, ids: [String], textViews: [String: UITextView]
     ) {
@@ -40,9 +28,6 @@ struct CrossBlockSelectionHighlightGeometryTests {
             container.addSubview(textView)
         }
         container.layoutIfNeeded()
-        // Forces each text view's own TextKit layout pass, not just the
-        // container's — see `CrossBlockSelectionDragTests
-        // .makeTwoBlockFixture`'s matching comment for why this matters.
         [textA, textB, textC].forEach { $0.layoutIfNeeded() }
 
         return (container, ids, [ids[0]: textA, ids[1]: textB, ids[2]: textC])
@@ -63,9 +48,6 @@ struct CrossBlockSelectionHighlightGeometryTests {
         )
 
         let middleHighlight = try #require(highlights.first { $0.blockId == fixture.ids[1] })
-        // The middle block's text is long enough at this width to wrap
-        // onto at least 2 lines — `selectionRects(for:)` should report one
-        // rect per wrapped line for the full-text selection.
         #expect(middleHighlight.rects.count >= 2)
     }
 
@@ -92,10 +74,6 @@ struct CrossBlockSelectionHighlightGeometryTests {
             fullTextView.convert($0.rect, to: fixture.container)
         }
 
-        // The boundary block's highlight rect(s) should be narrower than
-        // (not equal to) what selecting its entire text would produce —
-        // confirms this isn't accidentally treating a boundary block as
-        // "fully selected".
         let startHighlightWidth = startHighlight.rects.reduce(0) { $0 + $1.width }
         let fullWidth = fullWidthRects.reduce(0) { $0 + $1.width }
         #expect(startHighlightWidth < fullWidth)
@@ -106,7 +84,6 @@ struct CrossBlockSelectionHighlightGeometryTests {
         let fixture = makeThreeBlockFixture()
         let candidates = fixture.ids.map { (blockId: $0, textView: fixture.textViews[$0]!) }
         let order = BlockOrder(blockIds: fixture.ids)
-        // Selection only spans the first two blocks.
         let range = CrossBlockSelectionRange(
             start: DocumentTextLocation(blockId: fixture.ids[0], offset: 0),
             end: DocumentTextLocation(blockId: fixture.ids[1], offset: 1)

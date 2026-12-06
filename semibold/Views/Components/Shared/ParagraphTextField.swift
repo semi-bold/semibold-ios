@@ -10,13 +10,6 @@ import UIKit
 /// 생성"). This wraps a `UITextView` to provide that, while still
 /// reporting plain text back to SwiftUI via a binding.
 struct ParagraphTextField: UIViewRepresentable {
-    /// This block's id — only used to register this field's underlying
-    /// `UITextView` with `BlockTextViewRegistry`, so the cross-block
-    /// selection overlay (`01-cross-block-selection-core` brief) can find
-    /// this exact live text view when hit-testing a drag point delivered
-    /// to it from a gesture recognizer above the whole block list, not to
-    /// this specific row. Doesn't affect any editing behavior this type
-    /// already had.
     let blockId: String
 
     @Binding var text: String
@@ -118,10 +111,6 @@ struct ParagraphTextField: UIViewRepresentable {
         // stand in for the text actually on screen.
         context.coordinator.parent = self
 
-        // Re-register on every update too (idempotent — same rationale as
-        // `context.coordinator.parent` above) so the registry always holds
-        // this exact `uiView` instance for `blockId`, not a stale one from
-        // an earlier render.
         BlockTextViewRegistry.shared.register(blockId: blockId, textView: uiView)
 
         // Same rationale as `context.coordinator.parent` above — refresh
@@ -161,13 +150,6 @@ struct ParagraphTextField: UIViewRepresentable {
         Coordinator(self)
     }
 
-    /// Unregisters this block's text view from `BlockTextViewRegistry` the
-    /// moment SwiftUI tears this row down — e.g. it scrolls off the
-    /// `LazyVStack`'s mounted range, or the block itself is deleted. Uses
-    /// `coordinator.parent.blockId` (refreshed on every `updateUIView`
-    /// call above) rather than `self.blockId`, since this static method
-    /// only receives the `Coordinator`, not the specific `ParagraphTextField`
-    /// value that happened to trigger teardown.
     static func dismantleUIView(_ uiView: UITextView, coordinator: Coordinator) {
         BlockTextViewRegistry.shared.unregister(blockId: coordinator.parent.blockId)
     }
@@ -279,7 +261,7 @@ final class IndentableTextView: UITextView {
     /// `UIResponder`, so overriding it needs a `set` too, even though
     /// nothing outside this type ever assigns it.
     override var inputAccessoryView: UIView? {
-        get { AccessoryToolbarCoordinator.shared.toolbar }
+        get { AccessoryToolbarCoordinator.shared.accessoryView }
         set { /* Always the shared toolbar — intentionally ignored. */ }
     }
 
@@ -329,6 +311,28 @@ final class AccessoryToolbarCoordinator: NSObject {
     private var onOutdent: (() -> Void)?
     private var onDismissKeyboard: (() -> Void)?
 
+    // 툴바와 키보드 사이 간격.
+    static let keyboardGap: CGFloat = AppTheme.Spacing.sm
+    // HIG 최소 터치 영역. 아이콘(24pt)보다 넓게 잡아 탭이 빗나가지 않게 한다.
+    static let buttonTouchSize: CGFloat = 44
+
+    lazy var accessoryView: UIView = {
+        let container = UIView(frame: CGRect(
+            x: 0, y: 0, width: 0, height: toolbar.frame.height + Self.keyboardGap
+        ))
+        container.autoresizingMask = [.flexibleWidth]
+        container.backgroundColor = .clear
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(toolbar)
+        NSLayoutConstraint.activate([
+            toolbar.topAnchor.constraint(equalTo: container.topAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: toolbar.frame.height)
+        ])
+        return container
+    }()
+
     lazy var toolbar: UIToolbar = {
         let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
         toolbar.autoresizingMask = [.flexibleWidth]
@@ -358,6 +362,11 @@ final class AccessoryToolbarCoordinator: NSObject {
         button.setImage(image, for: .normal)
         button.tintColor = UIColor(AppTheme.Colors.Content.secondary)
         button.addTarget(self, action: action, for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: Self.buttonTouchSize),
+            button.heightAnchor.constraint(equalToConstant: Self.buttonTouchSize)
+        ])
         return button
     }
 
