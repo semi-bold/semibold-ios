@@ -3,28 +3,6 @@ import UIKit
 
 @testable import semibold
 
-/// Tests for A5 ("드래그 지점이 화면 위/아래 가장자리에 닿으면 자동
-/// 스크롤되며, 스크롤 중에도 선택 범위가 계속 연장된다") — covering the
-/// parts of `CrossBlockSelectionAutoScrollZone`/`CrossBlockSelectionAutoScroller`/
-/// `UIScrollView.applyCrossBlockSelectionAutoScrollDelta(_:)`/
-/// `UIView.findEnclosingOrSiblingScrollView()` that don't need a live
-/// touch or a hosted window to verify.
-///
-/// **Why this doesn't simulate an actual auto-scrolling drag.** Same
-/// limitation every other file in this directory documents (no XCUITest
-/// target, no live window/responder chain) — plus this scenario adds a
-/// `DetailScreen`-specific question on top: whether
-/// `findEnclosingOrSiblingScrollView()` actually finds
-/// `DetailScreen.blockList`'s real `UIScrollView` at runtime, given exactly
-/// how SwiftUI composes `ScrollView` + `.overlay(...)` into UIKit views.
-/// That composition is entirely a runtime/SwiftUI-internals question this
-/// unit-test target has no way to observe — this suite only confirms the
-/// traversal algorithm itself is correct against a hierarchy shaped the way
-/// the doc comment on `findEnclosingOrSiblingScrollView()` describes.
-/// **Needs manual/device verification** before A5 can be called fully
-/// proven, the same way the native-vs-custom long-press race condition
-/// was flagged for AC2/AC3 rather than claimed as proven from unit tests
-/// alone.
 @MainActor
 struct CrossBlockSelectionAutoScrollTests {
     // MARK: - CrossBlockSelectionAutoScrollZone.resolve(...) — pure edge-zone math
@@ -147,7 +125,6 @@ struct CrossBlockSelectionAutoScrollTests {
 
     @Test("Scrolling down never goes past the content's bottom edge, even if the delta would overshoot")
     func downwardScrollClampsAtContentBottom() {
-        // maxOffsetY = contentHeight - viewportHeight = 2000 - 800 = 1200
         let scrollView = makeScrollView(contentHeight: 2000, viewportHeight: 800, offsetY: 1195)
 
         scrollView.applyCrossBlockSelectionAutoScrollDelta(14)
@@ -185,10 +162,6 @@ struct CrossBlockSelectionAutoScrollTests {
             return tickCount < 5
         }
 
-        // The same "sleep past the expected settle time, then assert"
-        // pattern `SidebarDrawerViewModelTests` already uses for its own
-        // `Task.sleep`-based debounce — 1ms ticks settle well within this
-        // window.
         try await Task.sleep(for: .milliseconds(50))
 
         #expect(tickCount == 5)
@@ -212,8 +185,6 @@ struct CrossBlockSelectionAutoScrollTests {
         try? await Task.sleep(for: .milliseconds(20))
 
         #expect(scroller.isRunning == false)
-        // No further ticks happened after `stop()` — the loop's `Task` was
-        // actually cancelled, not just asked nicely to stop next time.
         #expect(tickCount == countAtStop)
     }
 
@@ -279,8 +250,6 @@ struct CrossBlockSelectionAutoScrollTests {
     func returnsNilBeyondHopLimit() {
         var current = UIView()
         let leaf = current
-        // Stack up more ancestor levels than the hop limit allows before
-        // finally adding a UIScrollView at the very top.
         for _ in 0..<5 {
             let next = UIView()
             next.addSubview(current)

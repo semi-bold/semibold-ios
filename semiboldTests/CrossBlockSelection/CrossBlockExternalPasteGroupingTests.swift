@@ -4,15 +4,6 @@ import UIKit
 
 @testable import semibold
 
-/// Split out of `CrossBlockExternalTextPasteTests` (same `file_length`
-/// -headroom precedent as `CrossBlockPasteListReconciliationTests`) —
-/// covers AC5 of the `05-external-text-paste` brief: consecutive
-/// list-prefixed lines in the SAME pasted text share one freshly created
-/// `ListGroup` (`ListBlock/README.md` A2(b-e)'s "join an adjacent
-/// same-kind list" bookkeeping, scoped to just the newly pasted lines —
-/// see `ExternalTextPasteParser`'s own doc comment), and a non-list line
-/// (or a different list kind) breaks the run instead of merging two runs
-/// into one group.
 @MainActor
 struct CrossBlockExternalPasteGroupingTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -85,7 +76,6 @@ struct CrossBlockExternalPasteGroupingTests {
         #expect(groupIds.count == 1)
         #expect(pasted.allSatisfy { $0.listGroupId != nil })
 
-        // The group is a real, persisted row of the right kind.
         let groupId = try #require(groupIds.first)
         let group = try #require(try listGroupRepository.find(id: groupId))
         #expect(group.listType == TextItemKind.bulletedListItem)
@@ -127,8 +117,6 @@ struct CrossBlockExternalPasteGroupingTests {
         #expect(pasted[1].listGroupId == nil)
         #expect(firstGroupId != nil)
         #expect(secondGroupId != nil)
-        // The two runs never merge into one group, even though they're
-        // the same list kind — the plain line in between breaks the run.
         #expect(firstGroupId != secondGroupId)
     }
 
@@ -150,7 +138,6 @@ struct CrossBlockExternalPasteGroupingTests {
 
         let pasteboard = makeTestPasteboard(name: "CrossBlockExternalPasteGroupingTests.differentKind")
         defer { UIPasteboard.remove(withName: .init("CrossBlockExternalPasteGroupingTests.differentKind")) }
-        // Bulleted, then numbered (different kind), then bulleted again.
         pasteboard.string = "- bullet one\n1. numbered one\n- bullet two"
 
         let pasted = try viewModel.pasteExternalText(

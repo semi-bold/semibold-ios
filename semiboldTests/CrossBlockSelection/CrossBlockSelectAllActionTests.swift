@@ -3,10 +3,6 @@ import Testing
 
 @testable import semibold
 
-/// Tests for the `03-copy-action` brief's last Acceptance Criterion —
-/// `DetailViewModel.selectAllBlocks(in:)`. Split into its own file
-/// following the same `file_length` precedent as
-/// `CrossBlockCutListReconciliationTests`.
 @MainActor
 struct CrossBlockSelectAllActionTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -77,16 +73,10 @@ struct CrossBlockSelectAllActionTests {
         #expect(range.start == DocumentTextLocation(blockId: itemA.id, offset: 0))
         #expect(range.end == DocumentTextLocation(blockId: itemC.id, offset: 3))
 
-        // itemA/itemC are this range's `start`/`end` — "경계 블록" by this
-        // codebase's own terminology (`isFullySelected` is `false` for
-        // them even when, as here, their whole text is what's selected).
-        // itemB sits strictly between them, so it's the one "전체 선택
-        // 블록" in this range.
         #expect(range.isFullySelected(blockId: itemA.id, order: order) == false)
         #expect(range.isFullySelected(blockId: itemB.id, order: order))
         #expect(range.isFullySelected(blockId: itemC.id, order: order) == false)
 
-        // Every block's own selected sub-range still covers its whole text.
         #expect(range.selectedRange(blockId: itemA.id, textLength: 5, order: order) == NSRange(location: 0, length: 5))
         #expect(range.selectedRange(blockId: itemB.id, textLength: 5, order: order) == NSRange(location: 0, length: 5))
         #expect(range.selectedRange(blockId: itemC.id, textLength: 3, order: order) == NSRange(location: 0, length: 3))
@@ -122,13 +112,6 @@ struct CrossBlockSelectAllActionTests {
         let document = try documentRepository.create(Document(title: "Empty"))
 
         let viewModel = makeViewModel(document: document, store: store)
-        // Deliberately NOT calling `viewModel.load()` here: `load()` always
-        // self-heals a brand-new, zero-item document by creating one empty
-        // paragraph (`DetailViewModel.createFirstItem()`), so `items` is
-        // never actually empty after a normal load — this guard in
-        // `selectAllBlocks` is defensive for a state the view model doesn't
-        // reach in practice. Exercising it directly (pre-`load()`, `items`
-        // still its freshly-initialized `[]`) is the only way to cover it.
         let tracker = CrossBlockSelectionTracker()
 
         viewModel.selectAllBlocks(in: tracker)

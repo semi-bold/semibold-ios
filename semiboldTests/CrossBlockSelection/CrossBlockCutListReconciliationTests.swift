@@ -5,15 +5,6 @@ import UniformTypeIdentifiers
 
 @testable import semibold
 
-/// Split out of `CrossBlockCopyActionTests` (which SwiftLint's `file_length`
-/// started flagging once these two were added) — regression coverage added
-/// during review of the `03-copy-action` brief's Cut AC, covering two gaps
-/// the original commit (`194ce92`) left untested:
-/// - `deleteSelectedRange` reconciling newly-adjacent list blocks after a
-///   cut removes a run of fully selected interior blocks
-///   (`semiboldTests/ListBlock/README.md` common invariant 6).
-/// - `CrossBlockSelectionClipboardSerializer`'s `TextMark`-clipping rule for
-///   a boundary block.
 @MainActor
 struct CrossBlockCutListReconciliationTests {
     private func makeStore() throws -> CoreDataTestStore {
@@ -32,10 +23,6 @@ struct CrossBlockCutListReconciliationTests {
         )
     }
 
-    /// A throwaway, uniquely-named pasteboard per test — never
-    /// `UIPasteboard.general` — matching `BlockClipboardPayloadTests`'
-    /// precedent so a test run never touches the host device/simulator's
-    /// real clipboard.
     private func makeTestPasteboard(name: String) -> UIPasteboard {
         guard let pasteboard = UIPasteboard(name: .init(name), create: true) else {
             Issue.record("Could not create a throwaway test pasteboard")
@@ -75,8 +62,6 @@ struct CrossBlockCutListReconciliationTests {
         let document = try documentRepository.create(Document(title: "Nested"))
         let group = try listGroupRepository.create(ListGroup(documentId: document.id, listType: TextItemKind.bulletedListItem))
 
-        // A valid nested list going into the cut — every array-adjacent
-        // pair differs by at most one depth level (0→1→2→3→2).
         let nodeA = try createItem(
             documentId: document.id, orderKey: OrderKey.between(nil, nil), depth: 0, listGroupId: group.id,
             textKind: TextItemKind.bulletedListItem, plainText: "zero",
@@ -106,9 +91,6 @@ struct CrossBlockCutListReconciliationTests {
         let viewModel = makeViewModel(document: document, store: store)
         viewModel.load()
 
-        // Boundary blocks are nodeA/nodeE themselves (trimmed, not removed);
-        // nodeB-nodeD sit strictly between them in the selection, so they're
-        // fully selected and removed outright — the reviewer's exact repro.
         let range = CrossBlockSelectionRange(
             start: DocumentTextLocation(blockId: nodeA.id, offset: 2),
             end: DocumentTextLocation(blockId: nodeE.id, offset: 2)
@@ -118,26 +100,15 @@ struct CrossBlockCutListReconciliationTests {
 
         try viewModel.cutSelectionToClipboard(range: range, pasteboard: pasteboard)
 
-        // nodeB/nodeC/nodeD are gone; nodeA/nodeE are now array-adjacent.
         #expect(viewModel.items.map(\.id) == [nodeA.id, nodeE.id])
         #expect(viewModel.textContent(forItemId: nodeA.id).plainText == "ze")
         #expect(viewModel.textContent(forItemId: nodeE.id).plainText == "ur")
 
-        // Both were already in the same group, so no group merge is
-        // needed — but the depth gap (0 vs 2) must still be closed.
-        // `reconcileAdjacentListBlocks` clamps the lower block (and any
-        // descendants, none here) down to upper depth + 1 — the exact same
-        // clamp `mergeOrDeleteBlock`'s C3 path already performs for a
-        // single-block delete (see
-        // `ListBlockLifecycleTests.c3_backspaceRemovingListItemCascadesDescendantDepth`).
         #expect(viewModel.depth(forItemId: nodeA.id) == 0)
         #expect(viewModel.depth(forItemId: nodeE.id) == 1)
 
-        // Common invariant 6 — adjacent blocks differ by at most one depth level.
         #expect(abs(viewModel.depth(forItemId: nodeE.id) - viewModel.depth(forItemId: nodeA.id)) <= 1)
 
-        // Still one live group containing both survivors — persisted, not
-        // just in-memory.
         #expect(try listGroupRepository.find(id: group.id) != nil)
         #expect(try documentItemRepository.find(id: nodeA.id)?.listGroupId == group.id)
         #expect(try documentItemRepository.find(id: nodeE.id)?.listGroupId == group.id)
@@ -165,8 +136,6 @@ struct CrossBlockCutListReconciliationTests {
             plainText: "Second block", documentItemRepository: documentItemRepository, textItemRepository: textItemRepository
         )
 
-        // itemA's text is "Hello world" (indices 0-11); the selection below
-        // starts at offset 6, so itemA's selected range is [6, 11) ("world").
         let markOutside = try textMarkRepository.create(
             TextMark(itemId: itemA.id, startOffset: 0, endOffset: 4, markType: "bold")
         )
@@ -190,21 +159,14 @@ struct CrossBlockCutListReconciliationTests {
         let write = try viewModel.copySelectionToClipboard(range: range, pasteboard: pasteboard)
         let marksByType = Dictionary(uniqueKeysWithValues: write.payload.textMarks.map { ($0.markType, $0) })
 
-        // Fully outside the selected range [6, 11) — dropped entirely, not
-        // just left unclipped.
         #expect(marksByType["bold"] == nil)
         #expect(write.payload.textMarks.contains { $0.id == markOutside.id } == false)
 
-        // Straddles the boundary at offset 6 — clipped to only the
-        // overlapping portion of the original range ([6, 8) of [3, 8)),
-        // rebased to start at 0 ([0, 2)).
         let straddlingResult = try #require(marksByType["italic"])
         #expect(straddlingResult.id == markStraddling.id)
         #expect(straddlingResult.startOffset == 0)
         #expect(straddlingResult.endOffset == 2)
 
-        // Entirely inside the selected range — kept whole, rebased to
-        // start at 0 ([6, 11) of the original becomes [0, 5)).
         let insideResult = try #require(marksByType["underline"])
         #expect(insideResult.id == markInside.id)
         #expect(insideResult.startOffset == 0)

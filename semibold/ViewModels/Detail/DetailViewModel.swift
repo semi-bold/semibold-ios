@@ -870,37 +870,16 @@ final class DetailViewModel {
     /// Failing to clean this up isn't user-visible (an orphaned row shows
     /// up nowhere), so unlike a content save/delete failure this doesn't
     /// set `errorMessage`.
-    ///
-    /// Not `private` for the same cross-file-access reason as
-    /// `persistBlock`/`assignFreshListGroup` above —
-    /// `DetailViewModel+CrossBlockSelectionActions.swift`'s cut action
-    /// calls this too, once per list group a multi-block cut might have
-    /// emptied out.
     func cleanUpListGroupIfOrphaned(_ listGroupId: String) {
         guard let liveMemberCount = try? listGroupRepository.liveMemberCount(listGroupId: listGroupId),
               liveMemberCount == 0 else { return }
         try? listGroupRepository.hardDelete(id: listGroupId)
     }
 
-    /// Looks up a `ListGroup` row by id — a thin pass-through so
-    /// `DetailViewModel+CrossBlockSelectionActions.swift`'s copy action
-    /// can resolve the groups a selection's items reference without this
-    /// view model exposing its whole `listGroupRepository` (kept
-    /// `private`) across files.
     func findListGroup(id: String) throws -> ListGroup? {
         try listGroupRepository.find(id: id)
     }
 
-    /// Persists a batch of brand-new blocks (plus any new `ListGroup`s
-    /// they reference and any `TextMark`s carried over with them) as one
-    /// transaction — the paste action's
-    /// (`DetailViewModel+CrossBlockSelectionPaste.swift`) only point of
-    /// contact with `documentItemRepository`/`textItemRepository`/
-    /// `listGroupRepository`/`textMarkRepository` (each kept `private`
-    /// here), matching `findListGroup`/`softDeleteBlockEntirely`'s
-    /// cross-file-access precedent above. Groups are created first so
-    /// every item's `listGroupId` already resolves to a live row by the
-    /// time it's inserted.
     func persistPastedBlocks(
         items newItems: [DocumentItem],
         textContents newTextContents: [TextContent],
@@ -923,26 +902,12 @@ final class DetailViewModel {
         }
     }
 
-    /// Adds freshly pasted marks into `marksByItemId`, grouped by their
-    /// (already-rewritten) owning item id — the one way
-    /// `DetailViewModel+CrossBlockSelectionPaste.swift` updates this
-    /// `private(set)` property from outside this file, same
-    /// cross-file-access reason as `persistPastedBlocks` above. Every
-    /// pasted item is brand new, so there's never an existing entry to
-    /// merge with — this always sets a fresh array rather than appending.
     func recordPastedMarks(_ marks: [TextMark]) {
         for (itemId, itemMarks) in Dictionary(grouping: marks, by: \.itemId) {
             marksByItemId[itemId] = itemMarks
         }
     }
 
-    /// Soft-deletes `blockId` entirely and removes it from in-memory
-    /// state — the same per-block removal `mergeOrDeleteBlock` performs
-    /// for an everyday single-block delete, factored out here so
-    /// `DetailViewModel+CrossBlockSelectionActions.swift`'s cut action can
-    /// apply it to several blocks in one multi-block cut without this view
-    /// model exposing its whole `documentItemRepository` (kept `private`)
-    /// across files.
     func softDeleteBlockEntirely(_ blockId: String) {
         cancelPendingSave(blockId)
         do {
@@ -951,9 +916,6 @@ final class DetailViewModel {
             textContents[blockId] = nil
             marksByItemId[blockId] = nil
         } catch {
-            // §15.2 "삭제 실패" — same fallback `mergeOrDeleteBlock` uses:
-            // the block stays in the database un-deleted, reconciled the
-            // next time the document loads.
             errorMessage = AppErrorMessages.deleteFailed
         }
     }
@@ -1066,12 +1028,6 @@ final class DetailViewModel {
     ///    more than 1, clamps `lowerItemId` and its own descendants down
     ///    so `lowerItemId` lands at exactly `upperItemId`'s depth + 1 —
     ///    otherwise leaves depth untouched.
-    ///
-    /// Not `private` for the same cross-file-access reason as
-    /// `persistBlock`/`softDeleteBlockEntirely`/`cleanUpListGroupIfOrphaned`
-    /// above — `DetailViewModel+CrossBlockSelectionActions.swift`'s cut
-    /// action calls this too, for whichever pair of blocks a multi-block
-    /// deletion leaves newly array-adjacent.
     func reconcileAdjacentListBlocks(upperItemId: String, lowerItemId: String) {
         guard let upperIndex = items.firstIndex(where: { $0.id == upperItemId }),
               let lowerIndex = items.firstIndex(where: { $0.id == lowerItemId }) else { return }

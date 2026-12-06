@@ -13,9 +13,7 @@ struct TextMarkRepository {
         self.context = context
     }
 
-    /// Inserts a new formatting mark. Pass `save: false` to fold this
-    /// into a caller's `context.withTransaction { ... }` alongside other
-    /// repository mutations instead of committing on its own.
+    /// Inserts a new formatting mark.
     @discardableResult
     func create(_ mark: TextMark, save: Bool = true) throws -> TextMark {
         let entity = TextMarkEntity(context: context)
