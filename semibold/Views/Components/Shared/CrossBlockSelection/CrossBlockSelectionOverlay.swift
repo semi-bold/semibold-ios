@@ -16,7 +16,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         recognizer.minimumPressDuration = 0.5
         recognizer.cancelsTouchesInView = false
         recognizer.delegate = context.coordinator
-        view.addGestureRecognizer(recognizer)
+        view.coordinator = context.coordinator
         context.coordinator.hostView = view
         context.coordinator.recognizer = recognizer
         return view
@@ -24,7 +24,12 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
     func updateUIView(_ uiView: HostView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.attachRecognizerIfNeeded()
         context.coordinator.refreshHighlights(in: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: HostView, coordinator: Coordinator) {
+        coordinator.detachRecognizer()
     }
 
     func makeCoordinator() -> Coordinator {
@@ -32,6 +37,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
     }
 
     final class HostView: UIView {
+        weak var coordinator: Coordinator?
         private var highlightViews: [UIView] = []
         private let startHandle = SelectionHandleView()
         private let endHandle = SelectionHandleView()
@@ -47,6 +53,17 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
+        }
+
+        // 그리기 전용. 터치는 아래 블록(UITextView)으로 통과시키고,
+        // 드래그 제스처는 블록 목록의 스크롤 뷰에 붙여 관찰만 한다.
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            nil
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            coordinator?.attachRecognizerIfNeeded()
         }
 
         func clearHighlights() {
@@ -89,7 +106,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: CrossBlockSelectionOverlay
         weak var hostView: HostView?
-        weak var recognizer: UILongPressGestureRecognizer?
+        var recognizer: UILongPressGestureRecognizer?
+        private weak var attachedScrollView: UIScrollView?
 
         private let autoScroller = CrossBlockSelectionAutoScroller()
 
@@ -100,6 +118,26 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         init(_ parent: CrossBlockSelectionOverlay) {
             self.parent = parent
+        }
+
+        func attachRecognizerIfNeeded() {
+            guard let hostView, let recognizer else { return }
+            guard hostView.window != nil else {
+                detachRecognizer()
+                return
+            }
+            guard let scrollView = hostView.findEnclosingOrSiblingScrollView(),
+                  scrollView !== attachedScrollView else { return }
+            detachRecognizer()
+            scrollView.addGestureRecognizer(recognizer)
+            attachedScrollView = scrollView
+        }
+
+        func detachRecognizer() {
+            if let recognizer {
+                attachedScrollView?.removeGestureRecognizer(recognizer)
+            }
+            attachedScrollView = nil
         }
 
         func gestureRecognizer(

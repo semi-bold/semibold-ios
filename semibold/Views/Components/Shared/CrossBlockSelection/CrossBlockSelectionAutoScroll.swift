@@ -92,7 +92,7 @@ extension UIView {
     }
 
     private func firstScrollViewInSubtree() -> UIScrollView? {
-        if let scrollView = self as? UIScrollView { return scrollView }
+        if let scrollView = self as? UIScrollView, !(self is UITextView) { return scrollView }
         for subview in subviews {
             if let found = subview.firstScrollViewInSubtree() {
                 return found
