@@ -96,7 +96,8 @@ struct IndentableTextViewTests {
     func inputAccessoryViewIsAlwaysTheSharedToolbar() {
         let textView = IndentableTextView()
 
-        #expect(textView.inputAccessoryView === AccessoryToolbarCoordinator.shared.toolbar)
+        #expect(textView.inputAccessoryView === AccessoryToolbarCoordinator.shared.accessoryView)
+        #expect(AccessoryToolbarCoordinator.shared.toolbar.superview === AccessoryToolbarCoordinator.shared.accessoryView)
     }
 
     /// The whole point of the redesign: a document with many blocks must

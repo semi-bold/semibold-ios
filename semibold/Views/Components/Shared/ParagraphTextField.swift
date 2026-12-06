@@ -10,6 +10,8 @@ import UIKit
 /// 생성"). This wraps a `UITextView` to provide that, while still
 /// reporting plain text back to SwiftUI via a binding.
 struct ParagraphTextField: UIViewRepresentable {
+    let blockId: String
+
     @Binding var text: String
 
     /// The typography this block's text is shown in — `AppTheme.Typography
@@ -93,6 +95,7 @@ struct ParagraphTextField: UIViewRepresentable {
         textView.text = text
         textView.onIndent = onIndent
         textView.onOutdent = onOutdent
+        BlockTextViewRegistry.shared.register(blockId: blockId, textView: textView)
         return textView
     }
 
@@ -107,6 +110,8 @@ struct ParagraphTextField: UIViewRepresentable {
         // .plainText` from that first (often-empty) render would silently
         // stand in for the text actually on screen.
         context.coordinator.parent = self
+
+        BlockTextViewRegistry.shared.register(blockId: blockId, textView: uiView)
 
         // Same rationale as `context.coordinator.parent` above — refresh
         // these on every update so a hardware Tab/Shift+Tab press always
@@ -143,6 +148,10 @@ struct ParagraphTextField: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
+    }
+
+    static func dismantleUIView(_ uiView: UITextView, coordinator: Coordinator) {
+        BlockTextViewRegistry.shared.unregister(blockId: coordinator.parent.blockId)
     }
 
     /// Without this override, SwiftUI falls back to `UITextView`'s own
@@ -252,7 +261,7 @@ final class IndentableTextView: UITextView {
     /// `UIResponder`, so overriding it needs a `set` too, even though
     /// nothing outside this type ever assigns it.
     override var inputAccessoryView: UIView? {
-        get { AccessoryToolbarCoordinator.shared.toolbar }
+        get { AccessoryToolbarCoordinator.shared.accessoryView }
         set { /* Always the shared toolbar — intentionally ignored. */ }
     }
 
@@ -302,6 +311,28 @@ final class AccessoryToolbarCoordinator: NSObject {
     private var onOutdent: (() -> Void)?
     private var onDismissKeyboard: (() -> Void)?
 
+    // 툴바와 키보드 사이 간격.
+    static let keyboardGap: CGFloat = AppTheme.Spacing.sm
+    // HIG 최소 터치 영역. 아이콘(24pt)보다 넓게 잡아 탭이 빗나가지 않게 한다.
+    static let buttonTouchSize: CGFloat = 44
+
+    lazy var accessoryView: UIView = {
+        let container = UIView(frame: CGRect(
+            x: 0, y: 0, width: 0, height: toolbar.frame.height + Self.keyboardGap
+        ))
+        container.autoresizingMask = [.flexibleWidth]
+        container.backgroundColor = .clear
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(toolbar)
+        NSLayoutConstraint.activate([
+            toolbar.topAnchor.constraint(equalTo: container.topAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: toolbar.frame.height)
+        ])
+        return container
+    }()
+
     lazy var toolbar: UIToolbar = {
         let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
         toolbar.autoresizingMask = [.flexibleWidth]
@@ -331,6 +362,11 @@ final class AccessoryToolbarCoordinator: NSObject {
         button.setImage(image, for: .normal)
         button.tintColor = UIColor(AppTheme.Colors.Content.secondary)
         button.addTarget(self, action: action, for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: Self.buttonTouchSize),
+            button.heightAnchor.constraint(equalToConstant: Self.buttonTouchSize)
+        ])
         return button
     }
 

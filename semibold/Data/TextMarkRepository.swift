@@ -15,10 +15,10 @@ struct TextMarkRepository {
 
     /// Inserts a new formatting mark.
     @discardableResult
-    func create(_ mark: TextMark) throws -> TextMark {
+    func create(_ mark: TextMark, save: Bool = true) throws -> TextMark {
         let entity = TextMarkEntity(context: context)
         apply(mark, to: entity)
-        try context.save()
+        if save { try context.save() }
         return mark
     }
 

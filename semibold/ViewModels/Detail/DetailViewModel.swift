@@ -870,10 +870,54 @@ final class DetailViewModel {
     /// Failing to clean this up isn't user-visible (an orphaned row shows
     /// up nowhere), so unlike a content save/delete failure this doesn't
     /// set `errorMessage`.
-    private func cleanUpListGroupIfOrphaned(_ listGroupId: String) {
+    func cleanUpListGroupIfOrphaned(_ listGroupId: String) {
         guard let liveMemberCount = try? listGroupRepository.liveMemberCount(listGroupId: listGroupId),
               liveMemberCount == 0 else { return }
         try? listGroupRepository.hardDelete(id: listGroupId)
+    }
+
+    func findListGroup(id: String) throws -> ListGroup? {
+        try listGroupRepository.find(id: id)
+    }
+
+    func persistPastedBlocks(
+        items newItems: [DocumentItem],
+        textContents newTextContents: [TextContent],
+        listGroups newListGroups: [ListGroup],
+        textMarks newTextMarks: [TextMark]
+    ) throws {
+        try documentItemRepository.context.withTransaction {
+            for group in newListGroups {
+                try listGroupRepository.create(group, save: false)
+            }
+            for item in newItems {
+                try documentItemRepository.create(item, save: false)
+            }
+            for content in newTextContents {
+                try textItemRepository.create(content, save: false)
+            }
+            for mark in newTextMarks {
+                try textMarkRepository.create(mark, save: false)
+            }
+        }
+    }
+
+    func recordPastedMarks(_ marks: [TextMark]) {
+        for (itemId, itemMarks) in Dictionary(grouping: marks, by: \.itemId) {
+            marksByItemId[itemId] = itemMarks
+        }
+    }
+
+    func softDeleteBlockEntirely(_ blockId: String) {
+        cancelPendingSave(blockId)
+        do {
+            try documentItemRepository.softDelete(id: blockId)
+            items.removeAll { $0.id == blockId }
+            textContents[blockId] = nil
+            marksByItemId[blockId] = nil
+        } catch {
+            errorMessage = AppErrorMessages.deleteFailed
+        }
     }
 
     /// Assigns `blockId` a `ListGroup` appropriate for turning it into a
@@ -984,7 +1028,7 @@ final class DetailViewModel {
     ///    more than 1, clamps `lowerItemId` and its own descendants down
     ///    so `lowerItemId` lands at exactly `upperItemId`'s depth + 1 —
     ///    otherwise leaves depth untouched.
-    private func reconcileAdjacentListBlocks(upperItemId: String, lowerItemId: String) {
+    func reconcileAdjacentListBlocks(upperItemId: String, lowerItemId: String) {
         guard let upperIndex = items.firstIndex(where: { $0.id == upperItemId }),
               let lowerIndex = items.firstIndex(where: { $0.id == lowerItemId }) else { return }
 

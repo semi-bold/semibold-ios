@@ -23,6 +23,8 @@ struct DetailScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
+    @State private var crossBlockSelectionTracker = CrossBlockSelectionTracker()
+
     /// Whether the navigation drawer (`icon_menu` in
     /// `Planning_Nav_1_TopBarFlow`) is showing — presented via
     /// `SidebarDrawerView`, `03-sidebar-drawer`'s search-first drawer
@@ -46,6 +48,7 @@ struct DetailScreen: View {
         }
         .background(AppTheme.Colors.Neutral.n900)
         .background(keyboardShortcuts)
+        .background(crossBlockSelectionCancelCatcher)
         .overlay {
             // This screen is itself a pushed `Document.self` destination
             // registered once at `HomeScreen`'s `NavigationStack` root — the
@@ -282,6 +285,21 @@ struct DetailScreen: View {
                 emptyContentPlaceholder
             }
         }
+        .overlay {
+            crossBlockSelectionOverlay
+        }
+    }
+
+    private var crossBlockSelectionOverlay: some View {
+        CrossBlockSelectionOverlay(
+            tracker: crossBlockSelectionTracker,
+            blockOrder: BlockOrder(blockIds: viewModel.items.map(\.id)),
+            onSelectionBegan: { focusedBlockId = nil }
+        )
+    }
+
+    private var crossBlockSelectionCancelCatcher: some View {
+        CrossBlockSelectionCancelCatcher(tracker: crossBlockSelectionTracker)
     }
 
     /// Empty-state hint shown over the document's single empty paragraph
@@ -492,7 +510,11 @@ struct DetailScreen: View {
             canOutdent: nestingInfo?.canOutdent ?? false,
             onIndent: nestingInfo != nil ? { viewModel.indentBlock(blockId) } : nil,
             onOutdent: nestingInfo != nil ? { viewModel.outdentBlock(blockId) } : nil,
-            onDismissKeyboard: { viewModel.dismissKeyboard(forBlockId: blockId) }
+            onDismissKeyboard: {
+                viewModel.dismissKeyboard(forBlockId: blockId)
+                // 키보드 툴바는 별도 윈도우라 CancelCatcher가 탭을 감지하지 못한다.
+                crossBlockSelectionTracker.cancel()
+            }
         )
     }
 }
