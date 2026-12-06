@@ -261,7 +261,7 @@ final class IndentableTextView: UITextView {
     /// `UIResponder`, so overriding it needs a `set` too, even though
     /// nothing outside this type ever assigns it.
     override var inputAccessoryView: UIView? {
-        get { AccessoryToolbarCoordinator.shared.toolbar }
+        get { AccessoryToolbarCoordinator.shared.accessoryView }
         set { /* Always the shared toolbar — intentionally ignored. */ }
     }
 
@@ -311,6 +311,28 @@ final class AccessoryToolbarCoordinator: NSObject {
     private var onOutdent: (() -> Void)?
     private var onDismissKeyboard: (() -> Void)?
 
+    // 툴바와 키보드 사이 간격.
+    static let keyboardGap: CGFloat = AppTheme.Spacing.sm
+    // HIG 최소 터치 영역. 아이콘(24pt)보다 넓게 잡아 탭이 빗나가지 않게 한다.
+    static let buttonTouchSize: CGFloat = 44
+
+    lazy var accessoryView: UIView = {
+        let container = UIView(frame: CGRect(
+            x: 0, y: 0, width: 0, height: toolbar.frame.height + Self.keyboardGap
+        ))
+        container.autoresizingMask = [.flexibleWidth]
+        container.backgroundColor = .clear
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(toolbar)
+        NSLayoutConstraint.activate([
+            toolbar.topAnchor.constraint(equalTo: container.topAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            toolbar.heightAnchor.constraint(equalToConstant: toolbar.frame.height)
+        ])
+        return container
+    }()
+
     lazy var toolbar: UIToolbar = {
         let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
         toolbar.autoresizingMask = [.flexibleWidth]
@@ -340,6 +362,11 @@ final class AccessoryToolbarCoordinator: NSObject {
         button.setImage(image, for: .normal)
         button.tintColor = UIColor(AppTheme.Colors.Content.secondary)
         button.addTarget(self, action: action, for: .touchUpInside)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: Self.buttonTouchSize),
+            button.heightAnchor.constraint(equalToConstant: Self.buttonTouchSize)
+        ])
         return button
     }
 
