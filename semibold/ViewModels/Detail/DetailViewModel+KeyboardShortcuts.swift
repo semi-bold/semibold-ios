@@ -76,6 +76,18 @@ extension DetailViewModel {
         applyPlainTextEdit(newText, toBlock: blockId)
     }
 
+    /// Toggles `kind` on just `range` (UTF-16, as `UITextView.selectedRange`
+    /// reports it) and saves immediately. Returns the selection that keeps
+    /// the same text selected, or `nil` if the block doesn't exist.
+    @discardableResult
+    func toggleInlineFormat(_ kind: InlineFormatKind, onBlock blockId: String, range: NSRange) -> NSRange? {
+        guard items.contains(where: { $0.id == blockId }) else { return nil }
+        let text = textContent(forItemId: blockId).plainText
+        let result = InlineFormatToggle.toggle(kind, in: text, range: range)
+        if result.text != text { applyPlainTextEdit(result.text, toBlock: blockId) }
+        return result.selection
+    }
+
     /// Wraps (or unwraps) `delimiter` around `blockId`'s whole text, shared
     /// by `toggleBoldOnBlock`/`toggleItalicOnBlock`.
     private func toggleDelimiter(_ delimiter: String, onBlock blockId: String) {
