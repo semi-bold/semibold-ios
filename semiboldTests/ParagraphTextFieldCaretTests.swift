@@ -255,3 +255,16 @@ struct ParagraphTextFieldRequestedSelectionTests {
         #expect(tv.selectedRange == NSRange(location: 3, length: 0))
     }
 }
+
+@MainActor
+struct IndentableTextViewBuiltInFormattingTests {
+    @Test("built-in bold/italic/underline actions are unavailable on a text view ")
+    func builtInTogglesUnavailable() {
+        let tv = IndentableTextView()
+        tv.text = "hello"
+        #expect(!tv.allowsEditingTextAttributes)
+        for action in [#selector(UIResponder.toggleBoldface(_:)), #selector(UIResponder.toggleItalics(_:)), #selector(UIResponder.toggleUnderline(_:))] {
+            #expect(!tv.canPerformAction(action, withSender: nil))
+        }
+    }
+}

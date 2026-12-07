@@ -77,6 +77,7 @@ struct DetailScreen: View {
             viewModel.inlineSelectionHandled()
         }
         .onChange(of: focusedBlockId) { _, newValue in
+            if newValue != nil { crossBlockSelectionTracker.cancel() }
             guard let target = selectionTargetBlockId, newValue != target else { return }
             selectionTargetBlockId = nil
             selectionToApply = nil
@@ -164,9 +165,17 @@ struct DetailScreen: View {
 
     // MARK: - macOS keyboard shortcuts
 
-    /// Invisible buttons that exist only to register the macOS
-    /// keyboard shortcuts from §13.2 — Cmd+B/I/K — and apply them to
-    /// whichever block currently has keyboard focus.
+    private func applyFormatShortcut(_ shortcut: DetailViewModel.FormatShortcut) {
+        viewModel.applyFormatShortcut(
+            shortcut,
+            focusedBlockId: focusedBlockId,
+            tracker: crossBlockSelectionTracker
+        ) { BlockTextViewRegistry.shared.textView(for: $0)?.selectedRange }
+    }
+
+    /// Invisible buttons that register Cmd+B/I/K. They work without a focused
+    /// text view (cross-block selection has none); the focused block's
+    /// selection is read from its text view only when a shortcut fires.
     ///
     /// Cmd+Option+1/2/3 (heading conversion/re-leveling) was deliberately
     /// left out — this app's users are already fluent in the Markdown
@@ -184,20 +193,17 @@ struct DetailScreen: View {
     private var keyboardShortcuts: some View {
         Group {
             Button("Bold") {
-                guard let blockId = focusedBlockId else { return }
-                viewModel.toggleBoldOnBlock(blockId)
+                applyFormatShortcut(.bold)
             }
             .keyboardShortcut("b", modifiers: [.command])
 
             Button("Italic") {
-                guard let blockId = focusedBlockId else { return }
-                viewModel.toggleItalicOnBlock(blockId)
+                applyFormatShortcut(.italic)
             }
             .keyboardShortcut("i", modifiers: [.command])
 
             Button("Link") {
-                guard let blockId = focusedBlockId else { return }
-                viewModel.toggleLinkOnBlock(blockId)
+                applyFormatShortcut(.link)
             }
             .keyboardShortcut("k", modifiers: [.command])
         }

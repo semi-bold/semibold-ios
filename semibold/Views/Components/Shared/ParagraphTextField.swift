@@ -89,6 +89,7 @@ struct ParagraphTextField: UIViewRepresentable {
         textView.backgroundColor = .clear
         textView.textColor = UIColor(textColor)
         textView.isScrollEnabled = false
+        textView.allowsEditingTextAttributes = false
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
         textView.text = text
