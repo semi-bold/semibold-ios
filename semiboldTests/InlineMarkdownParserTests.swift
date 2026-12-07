@@ -153,4 +153,34 @@ struct InlineMarkdownParserTests {
         let spans = InlineMarkdownParser.parse("*a `b*c`")
         #expect(spans.map(\.kind) == [.inlineCode])
     }
+
+    @Test(arguments: ["**", "****", "**text", "text**", "*", "``", "`", "[]()", "[a](", "[a]", "[a](b", "***", "*****"])
+    func ignoresUnmatchedOrEmptyDelimiters(text: String) {
+        #expect(InlineMarkdownParser.parse(text).isEmpty)
+    }
+
+    @Test(arguments: ["2 * 3 * 4", "a ** b ** c", "* a*", "*a *", "** a**", "**a **", "a *\nb* c"])
+    func ignoresWhitespaceFlankedEmphasis(text: String) {
+        #expect(InlineMarkdownParser.parse(text).isEmpty)
+    }
+
+    @Test func skipsWhitespaceFlankedCloserAndUsesLaterOne() {
+        let spans = InlineMarkdownParser.parse("*a * b*")
+        #expect(spans.count == 1)
+        #expect(spans[0].contentRange == range(1, 5))
+    }
+
+    @Test func innerItalicClosesBeforeBoldWhenRunIsLonger() {
+        let spans = InlineMarkdownParser.parse("**a *i***")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .bold)
+        #expect(spans[0].contentRange == range(2, 5))
+        #expect(spans[0].closingDelimiterRange == range(7, 2))
+    }
+
+    @Test func backtickInLinkURLPairsWithLaterBacktickAndBreaksLink() {
+        let spans = InlineMarkdownParser.parse("[a](u`rl) `x`")
+        #expect(spans.map(\.kind) == [.inlineCode])
+        #expect(spans[0].contentRange == range(6, 4))
+    }
 }

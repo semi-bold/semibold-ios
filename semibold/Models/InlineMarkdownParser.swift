@@ -100,30 +100,42 @@ enum InlineMarkdownParser {
         }
 
         let contentStart = start + runLength
+        guard contentStart < units.count, !isWhitespace(units[contentStart]) else { return nil }
+
         var index = contentStart
+        var singleStarOpen = false
         while index < units.count {
-            if inCode[index] {
+            guard !inCode[index], units[index] == star else {
                 index += 1
-            } else if units[index] == star {
-                let length = starRunLength(in: units, at: index)
-                // A longer run closes bold so `**a***b*` reads as bold then italic.
-                if length == runLength || (kind == .bold && length > runLength) {
-                    guard index > contentStart else { return nil }
-                    return InlineMarkdownSpan(
-                        kind: kind,
-                        contentRange: NSRange(location: contentStart, length: index - contentStart),
-                        openingDelimiterRange: NSRange(location: start, length: runLength),
-                        closingDelimiterRange: NSRange(location: index, length: runLength),
-                        urlRange: nil,
-                        url: nil
-                    )
-                }
-                index += length
-            } else {
-                index += 1
+                continue
             }
+            let length = starRunLength(in: units, at: index)
+            defer { index += length }
+
+            if length == 1, runLength > 1 {
+                singleStarOpen.toggle()
+                continue
+            }
+            // A longer run closes bold; an inner `*` still open takes the run's first star.
+            let closes = length == runLength || (kind == .bold && length > runLength)
+            guard closes else { continue }
+            let closeStart = singleStarOpen ? index + length - runLength : index
+            guard closeStart > contentStart, !isWhitespace(units[closeStart - 1]) else { continue }
+            return InlineMarkdownSpan(
+                kind: kind,
+                contentRange: NSRange(location: contentStart, length: closeStart - contentStart),
+                openingDelimiterRange: NSRange(location: start, length: runLength),
+                closingDelimiterRange: NSRange(location: closeStart, length: runLength),
+                urlRange: nil,
+                url: nil
+            )
         }
         return nil
+    }
+
+    private static func isWhitespace(_ unit: UInt16) -> Bool {
+        guard let scalar = Unicode.Scalar(unit) else { return false }
+        return CharacterSet.whitespacesAndNewlines.contains(scalar)
     }
 
     private static func codeMask(for units: [UInt16]) -> [Bool] {
