@@ -93,6 +93,7 @@ struct ParagraphTextField: UIViewRepresentable {
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
         textView.text = text
+        restyle(textView)
         textView.onIndent = onIndent
         textView.onOutdent = onOutdent
         BlockTextViewRegistry.shared.register(blockId: blockId, textView: textView)
@@ -123,18 +124,22 @@ struct ParagraphTextField: UIViewRepresentable {
             indentableTextView.onOutdent = onOutdent
         }
 
+        var needsRestyle = false
         if uiView.text != text {
             uiView.text = text
+            needsRestyle = true
         }
 
-        let font = font
-        if uiView.font != font {
-            uiView.font = font
-        }
-
+        // UITextView.font/textColor read index 0, which may be a dimmed delimiter.
         let color = UIColor(textColor)
-        if uiView.textColor != color {
-            uiView.textColor = color
+        if context.coordinator.appliedFont != font || context.coordinator.appliedColor != color {
+            context.coordinator.appliedFont = font
+            context.coordinator.appliedColor = color
+            needsRestyle = true
+        }
+
+        if needsRestyle {
+            restyle(uiView)
         }
 
         if let offset = cursorOffsetToApply {
@@ -144,6 +149,19 @@ struct ParagraphTextField: UIViewRepresentable {
                 cursorOffsetToApply = nil
             }
         }
+    }
+
+    /// Code blocks are literal text, so they skip inline styling.
+    func restyle(_ textView: UITextView) {
+        guard textView.markedTextRange == nil else { return }
+        let base = InlineMarkdownStyler.baseAttributes(font: font, color: UIColor(textColor))
+        let spans = isMonospaced ? [] : InlineMarkdownParser.parse(textView.text)
+        textView.textStorage.beginEditing()
+        InlineMarkdownStyler.apply(
+            to: textView.textStorage, baseFont: font, baseColor: UIColor(textColor), spans: spans
+        )
+        textView.textStorage.endEditing()
+        textView.typingAttributes = base
     }
 
     func makeCoordinator() -> Coordinator {
@@ -177,6 +195,8 @@ struct ParagraphTextField: UIViewRepresentable {
     /// letting it insert a newline.
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ParagraphTextField
+        var appliedFont: UIFont?
+        var appliedColor: UIColor?
 
         init(_ parent: ParagraphTextField) {
             self.parent = parent
@@ -203,6 +223,7 @@ struct ParagraphTextField: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            parent.restyle(textView)
             parent.text = textView.text
             parent.onTextChange(textView.text)
         }
