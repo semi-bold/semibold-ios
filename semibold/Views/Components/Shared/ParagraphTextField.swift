@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// A growing, multi-line text input for a single paragraph block.
 ///
@@ -291,6 +292,32 @@ struct ParagraphTextField: UIViewRepresentable {
 final class IndentableTextView: UITextView {
     var onIndent: (() -> Void)?
     var onOutdent: (() -> Void)?
+
+    var pasteboard: UIPasteboard = .general
+
+    override func copy(_ sender: Any?) {
+        writeSelectionAsPlainText()
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let range = selectedTextRange, !range.isEmpty else { return }
+        writeSelectionAsPlainText()
+        deleteBackward()
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let string = pasteboard.string, !string.isEmpty else {
+            super.paste(sender)
+            return
+        }
+        insertText(string)
+    }
+
+    private func writeSelectionAsPlainText() {
+        guard selectedRange.length > 0 else { return }
+        let selected = (text as NSString).substring(with: selectedRange)
+        pasteboard.setItems([[UTType.utf8PlainText.identifier: selected]])
+    }
 
     override func unmarkText() {
         super.unmarkText()
