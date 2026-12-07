@@ -301,4 +301,110 @@ struct InlineFormatToggleTests {
             }
         }
     }
+
+    // MARK: - Link
+
+    private func link(_ text: String, _ location: Int, _ length: Int) -> InlineFormatResult {
+        InlineFormatToggle.toggleLink(in: text, range: NSRange(location: location, length: length))
+    }
+
+    @Test func linkWrapsSelectionAndUnwrapsFromLinkText() {
+        let wrapped = link("hello big world", 6, 3)
+        #expect(wrapped.text == "hello [big]() world")
+        #expect(wrapped.selection == NSRange(location: 7, length: 3))
+
+        let unwrapped = link(wrapped.text, wrapped.selection.location, wrapped.selection.length)
+        #expect(unwrapped.text == "hello big world")
+        #expect(unwrapped.selection == NSRange(location: 6, length: 3))
+    }
+
+    @Test func linkUnwrapsWholeLinkAndDropsURL() {
+        let result = link("a [b](https://x.y) c", 2, 16)
+        #expect(result.text == "a b c")
+        #expect(result.selection == NSRange(location: 2, length: 1))
+    }
+
+    @Test func linkUnwrapsWhenSelectionLiesInsideLinkText() {
+        let result = link("[hello](u)", 3, 2)
+        #expect(result.text == "hello")
+        #expect(result.selection == NSRange(location: 2, length: 2))
+    }
+
+    @Test func linkPartialOverlapUnwrapsInsteadOfNesting() {
+        let result = link("ab [cd]() ef", 1, 6)
+        #expect(result.text == "ab cd ef")
+    }
+
+    @Test func linkTrimsWhitespace() {
+        #expect(link("a  b  c", 1, 4).text == "a  [b]()  c")
+    }
+
+    @Test func linkCaretInsertsEmptySyntaxWithCaretInBrackets() {
+        let result = link("ab", 1, 0)
+        #expect(result.text == "a[]()b")
+        #expect(result.selection == NSRange(location: 2, length: 0))
+    }
+
+    @Test func linkCaretInsideLinkTextUnwraps() {
+        let result = link("[ab](u)", 2, 0)
+        #expect(result.text == "ab")
+        #expect(result.selection == NSRange(location: 1, length: 0))
+    }
+
+    @Test func linkWorksWithKorean() {
+        let wrapped = link("안녕 세상 좋아", 3, 2)
+        #expect(wrapped.text == "안녕 [세상]() 좋아")
+        #expect(link(wrapped.text, wrapped.selection.location, wrapped.selection.length).text == "안녕 세상 좋아")
+    }
+
+    @Test func linkInsideInlineCodeIsNoOp() {
+        #expect(link("a `code` b", 3, 2).text == "a `code` b")
+        #expect(link("a `code` b", 4, 0).text == "a `code` b")
+    }
+
+    @Test func linkInsideBoldWrapsAndUnwraps() {
+        let wrapped = link("**a b**", 4, 1)
+        #expect(wrapped.text == "**a [b]()**")
+        #expect(link(wrapped.text, wrapped.selection.location, wrapped.selection.length).text == "**a b**")
+    }
+
+    @Test func linkOnWholeBoldTextStaysInsideEmphasis() {
+        let wrapped = link("**b**", 0, 5)
+        #expect(wrapped.text == "**[b]()**")
+        #expect(wrapped.selection == NSRange(location: 3, length: 1))
+    }
+
+    @Test func linkThatWouldBreakEmphasisIsNoOp() {
+        #expect(link("**a b** c", 4, 5).text == "**a b** c")
+    }
+
+    @Test func linkCaretInsertBreakingEmphasisIsNoOp() {
+        #expect(link("a**b**", 2, 0).text == "a**b**")
+    }
+
+    @Test func linkCaretInEmptyBracketsUndoesInsert() {
+        let result = link("a[]()b", 2, 0)
+        #expect(result.text == "ab")
+        #expect(result.selection == NSRange(location: 1, length: 0))
+    }
+
+    @Test func linkCaretInURLPartIsNoOp() {
+        #expect(link("[ab](url)", 6, 0).text == "[ab](url)")
+    }
+
+    @Test func linkSelectionContainingBracketsIsNoOp() {
+        #expect(link("a [b c", 0, 6).text == "a [b c")
+        #expect(link("a ]b c", 0, 6).text == "a ]b c")
+    }
+
+    @Test func linkSelectionAcrossTwoLinksUnwrapsBoth() {
+        let result = link("[a](1) x [b](2)", 0, 15)
+        #expect(result.text == "a x b")
+        #expect(result.selection == NSRange(location: 0, length: 5))
+    }
+
+    @Test func linkWithEmphasisInTextIsNoOp() {
+        let result = link("[**b**](u)", 3, 1)
+        #expect(result.text == "[**b**](u)")
+    }
 }

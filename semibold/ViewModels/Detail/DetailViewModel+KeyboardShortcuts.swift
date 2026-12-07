@@ -88,6 +88,17 @@ extension DetailViewModel {
         return result.selection
     }
 
+    /// Toggles a `[text]()` link on just `range` and saves immediately.
+    /// Returns the selection to restore, or `nil` if the block doesn't exist.
+    @discardableResult
+    func toggleLink(onBlock blockId: String, range: NSRange) -> NSRange? {
+        guard items.contains(where: { $0.id == blockId }) else { return nil }
+        let text = textContent(forItemId: blockId).plainText
+        let result = InlineFormatToggle.toggleLink(in: text, range: range)
+        if result.text != text { applyPlainTextEdit(result.text, toBlock: blockId) }
+        return result.selection
+    }
+
     /// Wraps (or unwraps) `delimiter` around `blockId`'s whole text, shared
     /// by `toggleBoldOnBlock`/`toggleItalicOnBlock`.
     private func toggleDelimiter(_ delimiter: String, onBlock blockId: String) {

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import semibold
@@ -191,6 +192,24 @@ struct KeyboardShortcutConversionTests {
 
         let content = viewModel.textContent(forItemId: blockId)
         #expect(content.plainText == "semi:bold")
+    }
+
+    @Test("toggleLink(onBlock:range:) links only the selection, saves, and returns the selection")
+    func toggleLinkOnSelectionSavesAndReturnsSelection() throws {
+        let store = try makeStore()
+        let documentRepository = DocumentRepository(context: store.context)
+
+        let document = try documentRepository.create(Document(title: "Diary"))
+        let viewModel = makeViewModel(document: document, store: store)
+        viewModel.load()
+        let blockId = try #require(viewModel.items.first?.id)
+        viewModel.updateBlockText(blockId, text: "hello big world")
+
+        let selection = viewModel.toggleLink(onBlock: blockId, range: NSRange(location: 6, length: 3))
+
+        #expect(selection == NSRange(location: 7, length: 3))
+        #expect(viewModel.textContent(forItemId: blockId).plainText == "hello [big]() world")
+        #expect(viewModel.toggleLink(onBlock: "missing", range: NSRange(location: 0, length: 1)) == nil)
     }
 
     @Test("Cmd+K on an empty item does nothing")
