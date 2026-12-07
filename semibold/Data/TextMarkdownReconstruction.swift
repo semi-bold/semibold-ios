@@ -16,7 +16,6 @@ enum TextMarkKind {
 enum TextMarkDelimiter {
     static let bold = "**"
     static let italic = "*"
-    static let boldItalic = "***"
     static let strike = "~~"
     static let inlineCode = "`"
     static let linkOpen = "["

@@ -63,4 +63,46 @@ struct InlineMarkdownParserTests {
         #expect(spans[0].openingDelimiterRange == range(3, 2))
         #expect(spans[0].closingDelimiterRange == range(6, 2))
     }
+
+    @Test func parsesMixedSpansInOrder() {
+        let text = "a **b** *c* `d` [e](f)"
+        let spans = InlineMarkdownParser.parse(text)
+        #expect(spans.map(\.kind) == [.bold, .italic, .inlineCode, .link])
+        #expect(spans[0].contentRange == range(4, 1))
+        #expect(spans[1].contentRange == range(9, 1))
+        #expect(spans[2].contentRange == range(13, 1))
+        #expect(spans[3].contentRange == range(17, 1))
+        #expect(spans[3].urlRange == range(20, 1))
+        #expect(spans[3].closingDelimiterRange == range(18, 4))
+        let ns = text as NSString
+        #expect(spans.map { ns.substring(with: $0.contentRange) } == ["b", "c", "d", "e"])
+    }
+
+    @Test func parsesAdjacentSpans() {
+        let spans = InlineMarkdownParser.parse("**a***b*")
+        #expect(spans.map(\.kind) == [.bold, .italic])
+        #expect(spans[0].contentRange == range(2, 1))
+        #expect(spans[0].closingDelimiterRange == range(3, 2))
+        #expect(spans[1].openingDelimiterRange == range(5, 1))
+        #expect(spans[1].contentRange == range(6, 1))
+    }
+
+    @Test func parsesAdjacentDifferentKinds() {
+        let spans = InlineMarkdownParser.parse("`a`[b](c)**d**")
+        #expect(spans.map(\.kind) == [.inlineCode, .link, .bold])
+        #expect(spans[1].openingDelimiterRange == range(3, 1))
+        #expect(spans[2].openingDelimiterRange == range(9, 2))
+    }
+
+    @Test func parsesSpansAtStartAndEnd() {
+        let spans = InlineMarkdownParser.parse("*a* mid `b`")
+        #expect(spans.count == 2)
+        #expect(spans[0].openingDelimiterRange == range(0, 1))
+        #expect(spans[1].closingDelimiterRange == range(10, 1))
+    }
+
+    @Test func parsesRepeatedSameKind() {
+        let spans = InlineMarkdownParser.parse("**a** x **b**")
+        #expect(spans.map(\.contentRange) == [range(2, 1), range(10, 1)])
+    }
 }

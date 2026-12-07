@@ -89,10 +89,12 @@ enum InlineMarkdownParser {
     private static func emphasisSpan(in units: [UInt16], at start: Int) -> InlineMarkdownSpan? {
         let runLength = starRunLength(in: units, at: start)
         let kind: InlineMarkdownSpan.Kind
+        let italicLength = TextMarkDelimiter.italic.utf16.count
+        let boldLength = TextMarkDelimiter.bold.utf16.count
         switch runLength {
-        case 1: kind = .italic
-        case 2: kind = .bold
-        case 3: kind = .boldItalic
+        case italicLength: kind = .italic
+        case boldLength: kind = .bold
+        case boldLength + italicLength: kind = .boldItalic
         default: return nil
         }
 
@@ -101,7 +103,8 @@ enum InlineMarkdownParser {
         while index < units.count {
             if units[index] == star {
                 let length = starRunLength(in: units, at: index)
-                if length == runLength {
+                // A longer run closes bold so `**a***b*` reads as bold then italic.
+                if length == runLength || (kind == .bold && length > runLength) {
                     guard index > contentStart else { return nil }
                     return InlineMarkdownSpan(
                         kind: kind,
