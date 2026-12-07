@@ -183,4 +183,92 @@ struct InlineMarkdownParserTests {
         #expect(spans.map(\.kind) == [.inlineCode])
         #expect(spans[0].contentRange == range(6, 4))
     }
+
+    @Test func unflankedSingleStarInsideBoldDoesNotAffectClosing() {
+        let spans = InlineMarkdownParser.parse("**a * b***")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .bold)
+        #expect(spans[0].contentRange == range(2, 5))
+        #expect(spans[0].closingDelimiterRange == range(7, 2))
+    }
+
+    @Test func secondInnerStarOpeningAgainKeepsFlatBold() {
+        let text = "**a *b *c***"
+        let spans = InlineMarkdownParser.parse(text)
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .bold)
+        #expect(spans[0].contentRange == range(2, 8))
+        #expect(spans[0].closingDelimiterRange == range(10, 2))
+    }
+
+    @Test func boldItalicClosedByShorterRunsStaysUnmatched() {
+        #expect(InlineMarkdownParser.parse("***a* b**").isEmpty)
+    }
+
+    @Test func italicContainingBoldFallsBackToInnerBold() {
+        let spans = InlineMarkdownParser.parse("*a **b***")
+        #expect(spans.map(\.kind) == [.bold])
+        #expect(spans[0].contentRange == range(5, 1))
+    }
+
+    private func assertRoundTrip(_ text: String, _ expected: [(InlineMarkdownSpan.Kind, String, String, String)]) {
+        let spans = InlineMarkdownParser.parse(text)
+        let ns = text as NSString
+        #expect(spans.count == expected.count)
+        for (span, want) in zip(spans, expected) {
+            #expect(span.kind == want.0)
+            #expect(ns.substring(with: span.openingDelimiterRange) == want.1)
+            #expect(ns.substring(with: span.contentRange) == want.2)
+            #expect(ns.substring(with: span.closingDelimiterRange) == want.3)
+        }
+    }
+
+    @Test func koreanTextOffsets() {
+        assertRoundTrip("안녕 **굵게** 그리고 *기울임* `코드` [링크](http://a.b)", [
+            (.bold, "**", "굵게", "**"),
+            (.italic, "*", "기울임", "*"),
+            (.inlineCode, "`", "코드", "`"),
+            (.link, "[", "링크", "](http://a.b)")
+        ])
+    }
+
+    @Test func surrogatePairEmojiOffsets() {
+        assertRoundTrip("😀 **😀a😀** *🎉* `🚀` [😀](u)", [
+            (.bold, "**", "😀a😀", "**"),
+            (.italic, "*", "🎉", "*"),
+            (.inlineCode, "`", "🚀", "`"),
+            (.link, "[", "😀", "](u)")
+        ])
+    }
+
+    @Test func zwjSequenceAndFlagOffsets() {
+        assertRoundTrip("👨‍👩‍👧 **👨‍👩‍👧** *🇰🇷* `🇺🇸🇯🇵` [👨‍👩‍👧](🇰🇷)", [
+            (.bold, "**", "👨‍👩‍👧", "**"),
+            (.italic, "*", "🇰🇷", "*"),
+            (.inlineCode, "`", "🇺🇸🇯🇵", "`"),
+            (.link, "[", "👨‍👩‍👧", "](🇰🇷)")
+        ])
+    }
+
+    @Test func combiningCharacterOffsets() {
+        let e = "e\u{0301}"
+        assertRoundTrip("\(e)**\(e)\(e)**\(e) *a\u{0308}* `\(e)` [\(e)](\(e))", [
+            (.bold, "**", "\(e)\(e)", "**"),
+            (.italic, "*", "a\u{0308}", "*"),
+            (.inlineCode, "`", e, "`"),
+            (.link, "[", e, "](\(e))")
+        ])
+    }
+
+    @Test func boldItalicWithEmoji() {
+        assertRoundTrip("가***😀***나", [(.boldItalic, "***", "😀", "***")])
+    }
+
+    @Test func urlRangeMatchesURLWithEmoji() {
+        let text = "한[글](http://😀.kr)"
+        let spans = InlineMarkdownParser.parse(text)
+        #expect(spans.count == 1)
+        #expect((text as NSString).substring(with: spans[0].urlRange ?? NSRange()) == "http://😀.kr")
+        #expect(spans[0].url == "http://😀.kr")
+    }
 }

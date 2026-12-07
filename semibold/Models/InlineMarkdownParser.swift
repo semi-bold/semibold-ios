@@ -112,8 +112,10 @@ enum InlineMarkdownParser {
             let length = starRunLength(in: units, at: index)
             defer { index += length }
 
-            if length == 1, runLength > 1 {
-                singleStarOpen.toggle()
+            if length == 1, kind == .bold {
+                let nextIsText = index + 1 < units.count && !isWhitespace(units[index + 1])
+                let previousIsText = !isWhitespace(units[index - 1])
+                if singleStarOpen ? previousIsText : nextIsText { singleStarOpen.toggle() }
                 continue
             }
             // A longer run closes bold; an inner `*` still open takes the run's first star.
