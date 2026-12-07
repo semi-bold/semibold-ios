@@ -12,6 +12,18 @@ enum TextMarkKind {
     static let link = "link"
 }
 
+/// Markdown delimiter literals shared by reconstruction and the inline parser.
+enum TextMarkDelimiter {
+    static let bold = "**"
+    static let italic = "*"
+    static let boldItalic = "***"
+    static let strike = "~~"
+    static let inlineCode = "`"
+    static let linkOpen = "["
+    static let linkMiddle = "]("
+    static let linkClose = ")"
+}
+
 /// Rebuilds delimiter-literal Markdown text (`"**bold**"`, `` "`code`" ``,
 /// `"[label](url)"`, …) from a clean `TextContent.plainText` plus the
 /// `TextMark`s that describe its inline formatting. Used by
@@ -102,11 +114,12 @@ enum TextMarkdownReconstruction {
     /// about.
     private static func delimiters(for mark: TextMark) -> (open: String, close: String) {
         switch mark.markType {
-        case TextMarkKind.bold: return ("**", "**")
-        case TextMarkKind.italic: return ("*", "*")
-        case TextMarkKind.strike: return ("~~", "~~")
-        case TextMarkKind.inlineCode: return ("`", "`")
-        case TextMarkKind.link: return ("[", "](\(mark.valueText ?? ""))")
+        case TextMarkKind.bold: return (TextMarkDelimiter.bold, TextMarkDelimiter.bold)
+        case TextMarkKind.italic: return (TextMarkDelimiter.italic, TextMarkDelimiter.italic)
+        case TextMarkKind.strike: return (TextMarkDelimiter.strike, TextMarkDelimiter.strike)
+        case TextMarkKind.inlineCode: return (TextMarkDelimiter.inlineCode, TextMarkDelimiter.inlineCode)
+        case TextMarkKind.link: return (TextMarkDelimiter.linkOpen,
+                TextMarkDelimiter.linkMiddle + (mark.valueText ?? "") + TextMarkDelimiter.linkClose)
         default: return ("", "")
         }
     }

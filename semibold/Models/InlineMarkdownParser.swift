@@ -1,0 +1,128 @@
+import Foundation
+
+struct InlineMarkdownSpan: Equatable {
+    enum Kind: Equatable {
+        case bold, italic, boldItalic, inlineCode, link
+    }
+
+    let kind: Kind
+    let contentRange: NSRange
+    let openingDelimiterRange: NSRange
+    /// For links this covers `](url)`.
+    let closingDelimiterRange: NSRange
+    /// Only set for links.
+    let urlRange: NSRange?
+    let url: String?
+}
+
+enum InlineMarkdownParser {
+    private static let star = UInt16(UInt8(ascii: "*"))
+    private static let backtick = UInt16(UInt8(ascii: "`"))
+    private static let openBracket = UInt16(UInt8(ascii: "["))
+    private static let closeBracket = UInt16(UInt8(ascii: "]"))
+    private static let openParen = UInt16(UInt8(ascii: "("))
+    private static let closeParen = UInt16(UInt8(ascii: ")"))
+
+    static func parse(_ text: String) -> [InlineMarkdownSpan] {
+        let units = Array(text.utf16)
+        var spans: [InlineMarkdownSpan] = []
+        var index = 0
+
+        while index < units.count {
+            let span: InlineMarkdownSpan?
+            switch units[index] {
+            case backtick: span = codeSpan(in: units, at: index)
+            case openBracket: span = linkSpan(in: units, at: index)
+            case star: span = emphasisSpan(in: units, at: index)
+            default: span = nil
+            }
+
+            if let span {
+                spans.append(span)
+                index = NSMaxRange(span.closingDelimiterRange)
+            } else if units[index] == star {
+                index += starRunLength(in: units, at: index)
+            } else {
+                index += 1
+            }
+        }
+        return spans
+    }
+
+    private static func codeSpan(in units: [UInt16], at start: Int) -> InlineMarkdownSpan? {
+        let contentStart = start + 1
+        guard let close = units[contentStart...].firstIndex(of: backtick), close > contentStart else { return nil }
+        return InlineMarkdownSpan(
+            kind: .inlineCode,
+            contentRange: NSRange(location: contentStart, length: close - contentStart),
+            openingDelimiterRange: NSRange(location: start, length: TextMarkDelimiter.inlineCode.utf16.count),
+            closingDelimiterRange: NSRange(location: close, length: TextMarkDelimiter.inlineCode.utf16.count),
+            urlRange: nil,
+            url: nil
+        )
+    }
+
+    private static func linkSpan(in units: [UInt16], at start: Int) -> InlineMarkdownSpan? {
+        let contentStart = start + 1
+        guard let closeBracketIndex = units[contentStart...].firstIndex(of: closeBracket),
+              closeBracketIndex > contentStart,
+              closeBracketIndex + 1 < units.count,
+              units[closeBracketIndex + 1] == openParen
+        else { return nil }
+
+        let urlStart = closeBracketIndex + 2
+        guard urlStart <= units.count,
+              let closeParenIndex = units[urlStart...].firstIndex(of: closeParen)
+        else { return nil }
+
+        let urlRange = NSRange(location: urlStart, length: closeParenIndex - urlStart)
+        return InlineMarkdownSpan(
+            kind: .link,
+            contentRange: NSRange(location: contentStart, length: closeBracketIndex - contentStart),
+            openingDelimiterRange: NSRange(location: start, length: TextMarkDelimiter.linkOpen.utf16.count),
+            closingDelimiterRange: NSRange(location: closeBracketIndex, length: closeParenIndex + 1 - closeBracketIndex),
+            urlRange: urlRange,
+            url: String(decoding: units[urlStart..<closeParenIndex], as: UTF16.self)
+        )
+    }
+
+    private static func emphasisSpan(in units: [UInt16], at start: Int) -> InlineMarkdownSpan? {
+        let runLength = starRunLength(in: units, at: start)
+        let kind: InlineMarkdownSpan.Kind
+        switch runLength {
+        case 1: kind = .italic
+        case 2: kind = .bold
+        case 3: kind = .boldItalic
+        default: return nil
+        }
+
+        let contentStart = start + runLength
+        var index = contentStart
+        while index < units.count {
+            if units[index] == star {
+                let length = starRunLength(in: units, at: index)
+                if length == runLength {
+                    guard index > contentStart else { return nil }
+                    return InlineMarkdownSpan(
+                        kind: kind,
+                        contentRange: NSRange(location: contentStart, length: index - contentStart),
+                        openingDelimiterRange: NSRange(location: start, length: runLength),
+                        closingDelimiterRange: NSRange(location: index, length: runLength),
+                        urlRange: nil,
+                        url: nil
+                    )
+                }
+                index += length
+            } else {
+                index += 1
+            }
+        }
+        return nil
+    }
+
+    private static func starRunLength(in units: [UInt16], at start: Int) -> Int {
+        var end = start
+        while end < units.count, units[end] == star { end += 1 }
+        return end - start
+    }
+}
