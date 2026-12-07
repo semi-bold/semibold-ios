@@ -73,10 +73,8 @@ struct ParagraphTextField: UIViewRepresentable {
     /// to `nil` once it's been applied.
     @Binding var cursorOffsetToApply: Int?
 
-    /// The `UIFont` for this field's current `textStyle`/`isMonospaced` —
-    /// a monospaced font for `.codeBlock` blocks, or the system font at
-    /// `textStyle`'s size/weight otherwise.
-    private var font: UIFont {
+    /// Monospaced for code blocks, otherwise the system font at `textStyle`'s size/weight.
+    var baseFont: UIFont {
         if isMonospaced {
             return UIFont.monospacedSystemFont(ofSize: textStyle.size, weight: textStyle.weight.uiFontWeight)
         }
@@ -86,7 +84,7 @@ struct ParagraphTextField: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let textView = IndentableTextView()
         textView.delegate = context.coordinator
-        textView.font = font
+        textView.font = baseFont
         textView.backgroundColor = .clear
         textView.textColor = UIColor(textColor)
         textView.isScrollEnabled = false
@@ -132,8 +130,8 @@ struct ParagraphTextField: UIViewRepresentable {
 
         // UITextView.font/textColor read index 0, which may be a dimmed delimiter.
         let color = UIColor(textColor)
-        if context.coordinator.appliedFont != font || context.coordinator.appliedColor != color {
-            context.coordinator.appliedFont = font
+        if context.coordinator.appliedFont != baseFont || context.coordinator.appliedColor != color {
+            context.coordinator.appliedFont = baseFont
             context.coordinator.appliedColor = color
             needsRestyle = true
         }
@@ -169,11 +167,11 @@ struct ParagraphTextField: UIViewRepresentable {
     /// Code blocks are literal text, so they skip inline styling.
     func restyle(_ textView: UITextView) {
         guard textView.markedTextRange == nil else { return }
-        let base = InlineMarkdownStyler.baseAttributes(font: font, color: UIColor(textColor))
+        let base = InlineMarkdownStyler.baseAttributes(font: baseFont, color: UIColor(textColor))
         let spans = isMonospaced ? [] : InlineMarkdownParser.parse(textView.text)
         textView.textStorage.beginEditing()
         InlineMarkdownStyler.apply(
-            to: textView.textStorage, baseFont: font, baseColor: UIColor(textColor), spans: spans
+            to: textView.textStorage, baseFont: baseFont, baseColor: UIColor(textColor), spans: spans
         )
         textView.textStorage.endEditing()
         textView.typingAttributes = base

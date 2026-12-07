@@ -33,8 +33,7 @@ enum InlineMarkdownStyler {
                     .font, value: font(baseFont, adding: [.traitBold, .traitItalic]), range: span.contentRange
                 )
             case .inlineCode:
-                let code = UIFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular)
-                storage.addAttribute(.font, value: code, range: span.contentRange)
+                storage.addAttribute(.font, value: monospaced(baseFont), range: span.contentRange)
             case .link:
                 storage.addAttributes(
                     [.foregroundColor: linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue],
@@ -47,6 +46,12 @@ enum InlineMarkdownStyler {
     static func font(_ base: UIFont, adding traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
         let descriptor = base.fontDescriptor.withSymbolicTraits(base.fontDescriptor.symbolicTraits.union(traits))
         return descriptor.map { UIFont(descriptor: $0, size: base.pointSize) } ?? base
+    }
+
+    static func monospaced(_ base: UIFont) -> UIFont {
+        let traits = base.fontDescriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any]
+        let weight = (traits?[.weight] as? CGFloat).map { UIFont.Weight($0) } ?? .regular
+        return UIFont.monospacedSystemFont(ofSize: base.pointSize, weight: weight)
     }
 
     private static func inBounds(_ range: NSRange, _ full: NSRange) -> Bool {
