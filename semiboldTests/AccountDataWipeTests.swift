@@ -23,6 +23,7 @@ import Testing
 /// concurrent `CoreDataTestStore` usage) remains that broader, not-yet-done
 /// follow-up.
 @Suite(.serialized)
+@MainActor
 struct AccountDataWipeTests {
     private func makeStore() throws -> CoreDataTestStore {
         try CoreDataTestStore()

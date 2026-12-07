@@ -25,6 +25,7 @@ import Testing
 /// that race; full elimination (races with *other* suites' concurrent
 /// `CoreDataTestStore` usage) is a broader follow-up.
 @Suite(.serialized)
+@MainActor
 struct ContentRepositoriesTests {
     private func makeStore() throws -> CoreDataTestStore {
         try CoreDataTestStore()

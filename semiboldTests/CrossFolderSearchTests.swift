@@ -9,6 +9,7 @@ import Testing
 /// just one folder's direct children, and stay excluded/empty exactly
 /// like every other list query when rows are soft-deleted or the keyword
 /// is blank.
+@MainActor
 struct CrossFolderSearchTests {
     /// A fresh, fully-migrated in-memory database for one test.
     private func makeStore() throws -> CoreDataTestStore {
