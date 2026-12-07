@@ -126,7 +126,7 @@ struct ParagraphTextField: UIViewRepresentable {
 
         var needsRestyle = false
         if uiView.text != text {
-            uiView.text = text
+            replaceText(in: uiView)
             needsRestyle = true
         }
 
@@ -149,6 +149,15 @@ struct ParagraphTextField: UIViewRepresentable {
                 cursorOffsetToApply = nil
             }
         }
+    }
+
+    /// Assigning text moves the caret to the end; keep it where the user was.
+    func replaceText(in textView: UITextView) {
+        let selection = textView.selectedRange
+        textView.text = text
+        let length = textView.text.utf16.count
+        let location = min(selection.location, length)
+        textView.selectedRange = NSRange(location: location, length: min(selection.length, length - location))
     }
 
     /// Code blocks are literal text, so they skip inline styling.
