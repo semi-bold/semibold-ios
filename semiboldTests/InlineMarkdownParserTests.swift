@@ -105,4 +105,52 @@ struct InlineMarkdownParserTests {
         let spans = InlineMarkdownParser.parse("**a** x **b**")
         #expect(spans.map(\.contentRange) == [range(2, 1), range(10, 1)])
     }
+
+    @Test func ignoresDelimitersInsideCode() {
+        let spans = InlineMarkdownParser.parse("`*a* [b](c)`")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .inlineCode)
+        #expect(spans[0].contentRange == range(1, 10))
+    }
+
+    @Test func codeDelimitersDoNotCloseBold() {
+        let spans = InlineMarkdownParser.parse("**a `**` b**")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .bold)
+        #expect(spans[0].contentRange == range(2, 8))
+        #expect(spans[0].closingDelimiterRange == range(10, 2))
+    }
+
+    @Test func codeDelimitersDoNotCloseItalic() {
+        let spans = InlineMarkdownParser.parse("*a `*` b*")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .italic)
+        #expect(spans[0].closingDelimiterRange == range(8, 1))
+    }
+
+    @Test func codeBracketDoesNotCloseLink() {
+        let spans = InlineMarkdownParser.parse("[a `]` b](u)")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .link)
+        #expect(spans[0].contentRange == range(1, 7))
+        #expect(spans[0].url == "u")
+    }
+
+    @Test func codeParenDoesNotEndLinkURL() {
+        let spans = InlineMarkdownParser.parse("[a](`)`u)")
+        #expect(spans.count == 1)
+        #expect(spans[0].url == "`)`u")
+    }
+
+    @Test func emphasisWrappingCodeReturnsOnlyOuterSpan() {
+        let spans = InlineMarkdownParser.parse("**a `b` c**")
+        #expect(spans.count == 1)
+        #expect(spans[0].kind == .bold)
+        #expect(spans[0].contentRange == range(2, 7))
+    }
+
+    @Test func unclosedEmphasisBeforeCodeIsIgnored() {
+        let spans = InlineMarkdownParser.parse("*a `b*c`")
+        #expect(spans.map(\.kind) == [.inlineCode])
+    }
 }

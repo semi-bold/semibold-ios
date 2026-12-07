@@ -25,6 +25,7 @@ enum InlineMarkdownParser {
 
     static func parse(_ text: String) -> [InlineMarkdownSpan] {
         let units = Array(text.utf16)
+        let inCode = codeMask(for: units)
         var spans: [InlineMarkdownSpan] = []
         var index = 0
 
@@ -32,8 +33,8 @@ enum InlineMarkdownParser {
             let span: InlineMarkdownSpan?
             switch units[index] {
             case backtick: span = codeSpan(in: units, at: index)
-            case openBracket: span = linkSpan(in: units, at: index)
-            case star: span = emphasisSpan(in: units, at: index)
+            case openBracket: span = linkSpan(in: units, inCode: inCode, at: index)
+            case star: span = emphasisSpan(in: units, inCode: inCode, at: index)
             default: span = nil
             }
 
@@ -62,9 +63,9 @@ enum InlineMarkdownParser {
         )
     }
 
-    private static func linkSpan(in units: [UInt16], at start: Int) -> InlineMarkdownSpan? {
+    private static func linkSpan(in units: [UInt16], inCode: [Bool], at start: Int) -> InlineMarkdownSpan? {
         let contentStart = start + 1
-        guard let closeBracketIndex = units[contentStart...].firstIndex(of: closeBracket),
+        guard let closeBracketIndex = firstIndex(of: closeBracket, in: units, inCode: inCode, from: contentStart),
               closeBracketIndex > contentStart,
               closeBracketIndex + 1 < units.count,
               units[closeBracketIndex + 1] == openParen
@@ -72,7 +73,7 @@ enum InlineMarkdownParser {
 
         let urlStart = closeBracketIndex + 2
         guard urlStart <= units.count,
-              let closeParenIndex = units[urlStart...].firstIndex(of: closeParen)
+              let closeParenIndex = firstIndex(of: closeParen, in: units, inCode: inCode, from: urlStart)
         else { return nil }
 
         let urlRange = NSRange(location: urlStart, length: closeParenIndex - urlStart)
@@ -86,7 +87,7 @@ enum InlineMarkdownParser {
         )
     }
 
-    private static func emphasisSpan(in units: [UInt16], at start: Int) -> InlineMarkdownSpan? {
+    private static func emphasisSpan(in units: [UInt16], inCode: [Bool], at start: Int) -> InlineMarkdownSpan? {
         let runLength = starRunLength(in: units, at: start)
         let kind: InlineMarkdownSpan.Kind
         let italicLength = TextMarkDelimiter.italic.utf16.count
@@ -101,7 +102,9 @@ enum InlineMarkdownParser {
         let contentStart = start + runLength
         var index = contentStart
         while index < units.count {
-            if units[index] == star {
+            if inCode[index] {
+                index += 1
+            } else if units[index] == star {
                 let length = starRunLength(in: units, at: index)
                 // A longer run closes bold so `**a***b*` reads as bold then italic.
                 if length == runLength || (kind == .bold && length > runLength) {
@@ -121,6 +124,26 @@ enum InlineMarkdownParser {
             }
         }
         return nil
+    }
+
+    private static func codeMask(for units: [UInt16]) -> [Bool] {
+        var mask = [Bool](repeating: false, count: units.count)
+        var index = 0
+        while index < units.count {
+            if units[index] == backtick, let span = codeSpan(in: units, at: index) {
+                let end = NSMaxRange(span.closingDelimiterRange)
+                for covered in index..<end { mask[covered] = true }
+                index = end
+            } else {
+                index += 1
+            }
+        }
+        return mask
+    }
+
+    private static func firstIndex(of unit: UInt16, in units: [UInt16], inCode: [Bool], from start: Int) -> Int? {
+        guard start < units.count else { return nil }
+        return (start..<units.count).first { units[$0] == unit && !inCode[$0] }
     }
 
     private static func starRunLength(in units: [UInt16], at start: Int) -> Int {
