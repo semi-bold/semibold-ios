@@ -135,7 +135,7 @@ enum InlineMarkdownParser {
         return nil
     }
 
-    private static func isWhitespace(_ unit: UInt16) -> Bool {
+    static func isWhitespace(_ unit: UInt16) -> Bool {
         guard let scalar = Unicode.Scalar(unit) else { return false }
         return CharacterSet.whitespacesAndNewlines.contains(scalar)
     }

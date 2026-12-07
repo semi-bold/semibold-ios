@@ -83,4 +83,222 @@ struct InlineFormatToggleTests {
         let result = toggle(.bold, "abc", 2, 10)
         #expect(result.text == "ab**c**")
     }
+
+    // MARK: - Mixed state
+
+    @Test(arguments: [
+        (InlineFormatKind.bold, "a **b** c", "**a b c**", "**"),
+        (InlineFormatKind.italic, "a *b* c", "*a b c*", "*"),
+        (InlineFormatKind.inlineCode, "a `b` c", "`a b c`", "`"),
+    ])
+    func partiallyFormattedSelectionBecomesFullyFormatted(kind: InlineFormatKind, text: String, expected: String, delimiter: String) {
+        let result = toggle(kind, text, 0, text.utf16.count)
+        #expect(result.text == expected)
+        #expect(result.selection == NSRange(location: delimiter.count, length: "a b c".utf16.count))
+    }
+
+    @Test(arguments: [
+        (InlineFormatKind.bold, "x **a b** y", 7),
+        (InlineFormatKind.italic, "x *a b* y", 5),
+        (InlineFormatKind.inlineCode, "x `a b` y", 5),
+    ])
+    func fullyFormattedSelectionUnwraps(kind: InlineFormatKind, text: String, length: Int) {
+        let result = toggle(kind, text, 2, length)
+        #expect(result.text == "x a b y")
+        #expect(result.selection == NSRange(location: 2, length: 3))
+    }
+
+    @Test func selectionSpanningTwoSpansIsFullyFormattedAndUnwrapsBoth() {
+        let text = "**a** **b**"
+        #expect(InlineFormatToggle.isFullyFormatted(.bold, in: text, range: NSRange(location: 0, length: 11)))
+        let result = toggle(.bold, text, 0, 11)
+        #expect(result.text == "a b")
+        #expect(result.selection == NSRange(location: 0, length: 3))
+    }
+
+    @Test func strictInsideSelectionSplitsSpan() {
+        let result = toggle(.bold, "**abc**", 3, 1)
+        #expect(result.text == "**a**b**c**")
+        #expect(result.selection == NSRange(location: 5, length: 1))
+
+        let italic = toggle(.italic, "*abc*", 2, 1)
+        #expect(italic.text == "*a*b*c*")
+        #expect(italic.selection == NSRange(location: 3, length: 1))
+
+        let code = toggle(.inlineCode, "`abc`", 2, 1)
+        #expect(code.text == "`a`b`c`")
+    }
+
+    @Test func unwrapAtSpanEdgeLeavesNoEmptyDelimiters() {
+        let head = toggle(.bold, "**abc**", 2, 1)
+        #expect(head.text == "a**bc**")
+        #expect(head.selection == NSRange(location: 0, length: 1))
+
+        let tail = toggle(.bold, "**abc**", 4, 1)
+        #expect(tail.text == "**ab**c")
+        #expect(tail.selection == NSRange(location: 6, length: 1))
+    }
+
+    @Test func splitKeepsWhitespaceOutsideDelimiters() {
+        let result = toggle(.bold, "**a b c**", 4, 1)
+        #expect(result.text == "**a** b **c**")
+        #expect(result.selection == NSRange(location: 6, length: 1))
+    }
+
+    @Test func overlappingSelectionMergesIntoSingleSpan() {
+        let right = toggle(.bold, "**ab** cd", 3, 6)
+        #expect(right.text == "**ab cd**")
+        #expect(right.selection == NSRange(location: 3, length: 4))
+
+        let left = toggle(.bold, "ab **cd**", 1, 6)
+        #expect(left.text == "a**b cd**")
+        #expect(left.selection == NSRange(location: 3, length: 4))
+    }
+
+    @Test func wrapAbsorbsInnerAndAdjacentSpans() {
+        let inner = toggle(.bold, "a **b** c d", 0, 11)
+        #expect(inner.text == "**a b c d**")
+
+        let adjacent = toggle(.bold, "**a**b", 5, 1)
+        #expect(adjacent.text == "**ab**")
+        #expect(adjacent.selection == NSRange(location: 3, length: 1))
+    }
+
+    @Test func selectionIncludingDelimitersIsNormalized() {
+        let result = toggle(.bold, "**abc**", 0, 7)
+        #expect(result.text == "abc")
+        #expect(result.selection == NSRange(location: 0, length: 3))
+    }
+
+    @Test func boldItalicCountsAsBothAndKeepsOtherKind() {
+        #expect(InlineFormatToggle.isFullyFormatted(.bold, in: "***x***", range: NSRange(location: 3, length: 1)))
+        #expect(InlineFormatToggle.isFullyFormatted(.italic, in: "***x***", range: NSRange(location: 3, length: 1)))
+        #expect(toggle(.bold, "***x***", 3, 1).text == "*x*")
+        #expect(toggle(.italic, "***x***", 3, 1).text == "**x**")
+        #expect(toggle(.bold, "***x*** y", 0, 9).text == "***x*** **y**")
+    }
+
+    @Test func forcedModesIgnoreCurrentState() {
+        let text = "a **b** c"
+        let range = NSRange(location: 0, length: 9)
+        #expect(InlineFormatToggle.apply(.bold, in: text, range: range, mode: .wrap).text == "**a b c**")
+        #expect(InlineFormatToggle.apply(.bold, in: "plain", range: NSRange(location: 0, length: 5), mode: .unwrap).text == "plain")
+        #expect(InlineFormatToggle.apply(.bold, in: text, range: range, mode: .unwrap).text == "a b c")
+    }
+
+    @Test func forcedModesOnEmptyRangeAreNoOps() {
+        for mode in [InlineFormatMode.wrap, .unwrap] {
+            let result = InlineFormatToggle.apply(.bold, in: "abcd", range: NSRange(location: 2, length: 0), mode: mode)
+            #expect(result.text == "abcd")
+            #expect(result.selection == NSRange(location: 2, length: 0))
+        }
+    }
+
+    @Test(arguments: [
+        (InlineFormatKind.bold, "ab****cd", 4),
+        (InlineFormatKind.italic, "ab**cd", 3),
+        (InlineFormatKind.inlineCode, "ab``cd", 3),
+    ])
+    func secondPressOnEmptyPairRemovesIt(kind: InlineFormatKind, pair: String, caret: Int) {
+        let result = toggle(kind, pair, caret, 0)
+        #expect(result.text == "abcd")
+        #expect(result.selection == NSRange(location: 2, length: 0))
+    }
+
+    @Test func italicCaretInsideEmptyBoldPairInsertsInsteadOfBreakingIt() {
+        let result = toggle(.italic, "ab****cd", 4, 0)
+        #expect(result.text == "ab******cd")
+    }
+
+    @Test func caretInsideCodeDoesNotInsertBoldOrItalic() {
+        for kind in [InlineFormatKind.bold, .italic] {
+            let result = toggle(kind, "a `code` b", 5, 0)
+            #expect(result.text == "a `code` b")
+            #expect(result.selection == NSRange(location: 5, length: 0))
+        }
+    }
+
+    @Test func selectionInsideCodeDoesNotWrapBold() {
+        #expect(toggle(.bold, "a `code` b", 4, 2).text == "a `code` b")
+    }
+
+    @Test func koreanPartialBoldBecomesWholeThenUnwraps() {
+        let wrapped = toggle(.bold, "안녕 **세계** 끝", 0, 11)
+        #expect(wrapped.text == "**안녕 세계 끝**")
+        #expect(wrapped.selection == NSRange(location: 2, length: 7))
+        let split = toggle(.bold, wrapped.text, 5, 2)
+        #expect(split.text == "**안녕** 세계 **끝**")
+        #expect(split.selection == NSRange(location: 7, length: 2))
+    }
+
+    // MARK: - Cross-kind safety
+
+    @Test(arguments: [
+        (InlineFormatKind.bold, "*a* b", "***a*** **b**"),
+        (InlineFormatKind.italic, "**a** b", "***a*** *b*"),
+        (InlineFormatKind.bold, "a *b*", "**a** ***b***"),
+        (InlineFormatKind.italic, "a **b**", "*a* ***b***"),
+        (InlineFormatKind.bold, "a *b* c", "**a** ***b*** **c**"),
+        (InlineFormatKind.bold, "**a** *b*", "**a** ***b***"),
+        (InlineFormatKind.italic, "a **b** c", "*a* ***b*** *c*"),
+    ])
+    func oppositeKindSpanBecomesBoldItalicAndRestIsWrappedSeparately(kind: InlineFormatKind, text: String, expected: String) {
+        let result = toggle(kind, text, 0, text.utf16.count)
+        #expect(result.text == expected)
+        #expect(InlineFormatToggle.isFullyFormatted(kind, in: result.text, range: result.selection))
+        let boldItalicCount = InlineMarkdownParser.parse(text).filter { $0.kind != .boldItalic }.count
+        #expect(InlineMarkdownParser.parse(result.text).contains { $0.kind == .boldItalic } || boldItalicCount == 0)
+    }
+
+    @Test(arguments: [
+        (InlineFormatKind.bold, "*a*b"),
+        (InlineFormatKind.bold, "***x***y"),
+        (InlineFormatKind.italic, "**a**b"),
+    ])
+    func ambiguousAdjacentCasesLeaveTextUntouched(kind: InlineFormatKind, text: String) {
+        #expect(toggle(kind, text, 0, text.utf16.count).text == text)
+    }
+
+    @Test(arguments: [InlineFormatKind.bold, .italic])
+    func partialUnwrapOfBoldItalicIsNoOp(kind: InlineFormatKind) {
+        let text = "***abc***"
+        let result = toggle(kind, text, 4, 1)
+        #expect(result.text == text)
+    }
+
+    @Test func toggleNeverLosesSpansOutsideSelection() {
+        let texts = ["*a* b", "**a** b", "a *b*", "***x***y", "***abc***", "*a*b", "a **b** c *d*", "`c` **x** y", "안녕 **세계** *끝*"]
+        for kind in [InlineFormatKind.bold, .italic, .inlineCode] {
+            for text in texts {
+                let length = text.utf16.count
+                for location in 0..<length {
+                    for selected in 1...(length - location) {
+                        let range = NSRange(location: location, length: selected)
+                        let result = InlineFormatToggle.toggle(kind, in: text, range: range)
+                        let kept = InlineMarkdownParser.parse(result.text).map(\.kind)
+                        let opposite: InlineMarkdownSpan.Kind? = kind == .bold ? .italic : (kind == .italic ? .bold : nil)
+                        if result.text != text {
+                            let newSpans = InlineMarkdownParser.parse(result.text)
+                            let newUnits = Array(result.text.utf16)
+                            let oldUnits = Array(text.utf16)
+                            for span in InlineMarkdownParser.parse(text) where span.kind == opposite {
+                                let full = NSRange(location: span.openingDelimiterRange.location, length: NSMaxRange(span.closingDelimiterRange) - span.openingDelimiterRange.location)
+                                guard full.location >= range.location, NSMaxRange(full) <= NSMaxRange(range), result.selection.length > 0, InlineFormatToggle.isFullyFormatted(kind, in: result.text, range: result.selection) else { continue }
+                                let content = Array(oldUnits[span.contentRange.location..<NSMaxRange(span.contentRange)])
+                                let survives = newSpans.contains {
+                                    ($0.kind == span.kind || $0.kind == .boldItalic) && Array(newUnits[$0.contentRange.location..<NSMaxRange($0.contentRange)]) == content
+                                }
+                                #expect(survives, "\(kind) \(text) \(range) -> \(result.text)")
+                            }
+                        }
+                        for span in InlineMarkdownParser.parse(text) {
+                            let full = NSRange(location: span.openingDelimiterRange.location, length: NSMaxRange(span.closingDelimiterRange) - span.openingDelimiterRange.location)
+                            guard NSIntersectionRange(full, range).length == 0, full.location > NSMaxRange(range) || NSMaxRange(full) < range.location else { continue }
+                            #expect(kept.contains(span.kind), "\(kind) \(text) \(range) -> \(result.text)")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
