@@ -20,7 +20,7 @@ struct ParagraphTextFieldCaretTests {
             onTextChange: { _ in },
             onEnter: { _ in },
             onBackspaceAtStart: {},
-            cursorOffsetToApply: .constant(nil)
+            selectionToApply: .constant(nil)
         )
         let coordinator = field.makeCoordinator()
         let textView = IndentableTextView()
@@ -186,5 +186,72 @@ struct ParagraphTextFieldCaretTests {
         box.text = "zz"
         field.replaceText(in: tv)
         #expect(tv.text == "zz")
+    }
+}
+
+@MainActor
+struct ParagraphTextFieldRequestedSelectionTests {
+    private final class Box {
+        var text = ""
+        var coordinator: ParagraphTextField.Coordinator?
+    }
+
+    private func makeSUT(_ initial: String) -> (IndentableTextView, ParagraphTextField, Box) {
+        let box = Box()
+        box.text = initial
+        let field = ParagraphTextField(
+            blockId: "b",
+            text: Binding(get: { box.text }, set: { box.text = $0 }),
+            onTextChange: { _ in },
+            onEnter: { _ in },
+            onBackspaceAtStart: {},
+            selectionToApply: .constant(nil)
+        )
+        let coordinator = field.makeCoordinator()
+        let textView = IndentableTextView()
+        box.coordinator = coordinator
+        textView.delegate = coordinator
+        textView.text = initial
+        return (textView, field, box)
+    }
+
+    @Test("a requested selection lands on the same text after an external replace")
+    func appliesAfterReplace() throws {
+        let (tv, field, box) = makeSUT("x")
+        tv.selectedRange = NSRange(location: 0, length: 1)
+        box.text = "**x**"
+        field.replaceText(in: tv, coordinator: box.coordinator)
+        field.applyRequestedSelection(NSRange(location: 2, length: 1), to: tv, coordinator: try #require(box.coordinator))
+        #expect(tv.selectedRange == NSRange(location: 2, length: 1))
+    }
+
+    @Test("a requested selection during composition is applied once the deferred text lands")
+    func appliesAfterDeferredComposition() throws {
+        let (tv, field, box) = makeSUT("x")
+        let coordinator = try #require(box.coordinator)
+        tv.selectedRange = NSRange(location: 1, length: 0)
+        tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0))
+        box.text = "**x**"
+        field.replaceText(in: tv, coordinator: coordinator)
+        field.applyRequestedSelection(NSRange(location: 2, length: 1), to: tv, coordinator: coordinator)
+        #expect(tv.text == "xㄱ")
+        tv.unmarkText()
+        #expect(tv.text == "**x**")
+        #expect(tv.selectedRange == NSRange(location: 2, length: 1))
+        #expect(coordinator.deferredSelection == nil)
+    }
+
+    @Test("an out-of-range request is clamped")
+    func clamps() {
+        let (tv, _, _) = makeSUT("ab")
+        ParagraphTextField.applySelection(NSRange(location: 1, length: 9), to: tv)
+        #expect(tv.selectedRange == NSRange(location: 1, length: 1))
+    }
+
+    @Test("a zero-length request places the caret like the old offset path")
+    func zeroLengthCaret() throws {
+        let (tv, field, box) = makeSUT("hello")
+        field.applyRequestedSelection(NSRange(location: 3, length: 0), to: tv, coordinator: try #require(box.coordinator))
+        #expect(tv.selectedRange == NSRange(location: 3, length: 0))
     }
 }

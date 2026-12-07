@@ -19,7 +19,8 @@ import SwiftUI
 struct DetailScreen: View {
     @State private var viewModel: DetailViewModel
     @FocusState private var focusedBlockId: String?
-    @State private var cursorOffsetToApply: Int?
+    @State private var selectionToApply: NSRange?
+    @State private var selectionTargetBlockId: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -65,8 +66,20 @@ struct DetailScreen: View {
         .onChange(of: viewModel.focusedBlockId) { _, newValue in
             guard let newValue else { return }
             focusedBlockId = newValue
-            cursorOffsetToApply = viewModel.focusedBlockCursorOffset
+            selectionToApply = viewModel.focusedBlockCursorOffset.map { NSRange(location: $0, length: 0) }
             viewModel.focusHandled()
+        }
+        .onChange(of: viewModel.pendingInlineSelection) { _, request in
+            guard let request else { return }
+            selectionTargetBlockId = request.blockId
+            focusedBlockId = request.blockId
+            selectionToApply = request.range
+            viewModel.inlineSelectionHandled()
+        }
+        .onChange(of: focusedBlockId) { _, newValue in
+            guard let target = selectionTargetBlockId, newValue != target else { return }
+            selectionTargetBlockId = nil
+            selectionToApply = nil
         }
         .onChange(of: viewModel.blockIdToDefocus) { _, newValue in
             guard let newValue else { return }
@@ -350,7 +363,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -362,7 +375,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -375,7 +388,7 @@ struct DetailScreen: View {
                 content: content,
                 depth: viewModel.depth(forItemId: item.id),
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -391,7 +404,7 @@ struct DetailScreen: View {
                 content: content,
                 depth: viewModel.depth(forItemId: item.id),
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -407,7 +420,7 @@ struct DetailScreen: View {
                 numberedListNumber: viewModel.numberedListNumber(forItemId: item.id),
                 depth: viewModel.depth(forItemId: item.id),
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -421,7 +434,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -433,7 +446,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -445,7 +458,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)

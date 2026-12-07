@@ -83,14 +83,14 @@ struct ListIndentOutdentWiringTests {
         var indentCalls = 0
         var outdentCalls = 0
         let holder = FocusStateHolder()
-        var cursorOffsetToApply: Int?
+        var selectionToApply: NSRange?
 
         let chrome = BulletedListBlockView.chrome(
             item: DocumentItem(documentId: "doc", contentType: "text", orderKey: "a"),
             content: TextContent(itemId: "item", textKind: TextItemKind.bulletedListItem, plainText: "Item"),
             depth: 0,
             focusedBlockId: holder.$focusedBlockId,
-            cursorOffsetToApply: Binding(get: { cursorOffsetToApply }, set: { cursorOffsetToApply = $0 }),
+            selectionToApply: Binding(get: { selectionToApply }, set: { selectionToApply = $0 }),
             onTextChange: { _ in },
             onEnter: { _, _ in },
             onBackspaceAtStart: { _ in },
@@ -110,7 +110,7 @@ struct ListIndentOutdentWiringTests {
         var indentCalls = 0
         var outdentCalls = 0
         let holder = FocusStateHolder()
-        var cursorOffsetToApply: Int?
+        var selectionToApply: NSRange?
 
         let chrome = NumberedListBlockView.chrome(
             item: DocumentItem(documentId: "doc", contentType: "text", orderKey: "a"),
@@ -118,7 +118,7 @@ struct ListIndentOutdentWiringTests {
             numberedListNumber: 1,
             depth: 0,
             focusedBlockId: holder.$focusedBlockId,
-            cursorOffsetToApply: Binding(get: { cursorOffsetToApply }, set: { cursorOffsetToApply = $0 }),
+            selectionToApply: Binding(get: { selectionToApply }, set: { selectionToApply = $0 }),
             onTextChange: { _ in },
             onEnter: { _, _ in },
             onBackspaceAtStart: { _ in },
@@ -138,14 +138,14 @@ struct ListIndentOutdentWiringTests {
         var indentCalls = 0
         var outdentCalls = 0
         let holder = FocusStateHolder()
-        var cursorOffsetToApply: Int?
+        var selectionToApply: NSRange?
 
         let chrome = ChecklistBlockView.chrome(
             item: DocumentItem(documentId: "doc", contentType: "text", orderKey: "a"),
             content: TextContent(itemId: "item", textKind: TextItemKind.checklist, plainText: "Item"),
             depth: 0,
             focusedBlockId: holder.$focusedBlockId,
-            cursorOffsetToApply: Binding(get: { cursorOffsetToApply }, set: { cursorOffsetToApply = $0 }),
+            selectionToApply: Binding(get: { selectionToApply }, set: { selectionToApply = $0 }),
             onTextChange: { _ in },
             onEnter: { _, _ in },
             onBackspaceAtStart: { _ in },
@@ -164,13 +164,13 @@ struct ListIndentOutdentWiringTests {
     @Test("A non-list kind's chrome(...) has no onIndent/onOutdent parameter, so BlockRowChrome falls back to nil")
     func nonListChromeLeavesIndentOutdentNil() {
         let holder = FocusStateHolder()
-        var cursorOffsetToApply: Int?
+        var selectionToApply: NSRange?
 
         let chrome = ParagraphBlockView.chrome(
             item: DocumentItem(documentId: "doc", contentType: "text", orderKey: "a"),
             content: TextContent(itemId: "item", textKind: TextItemKind.paragraph, plainText: "Item"),
             focusedBlockId: holder.$focusedBlockId,
-            cursorOffsetToApply: Binding(get: { cursorOffsetToApply }, set: { cursorOffsetToApply = $0 }),
+            selectionToApply: Binding(get: { selectionToApply }, set: { selectionToApply = $0 }),
             onTextChange: { _ in },
             onEnter: { _, _ in },
             onBackspaceAtStart: { _ in }

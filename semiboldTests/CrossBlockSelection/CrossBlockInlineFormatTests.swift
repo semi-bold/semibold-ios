@@ -177,4 +177,48 @@ struct CrossBlockInlineFormatTests {
         #expect(texts(f) == before)
         #expect(f.viewModel.errorMessage == AppErrorMessages.saveFailed)
     }
+
+    @Test func consecutiveToggleRecordsCorrectedSelection() throws {
+        let f = try makeFixture([(para, "x")])
+        let id = f.ids[0]
+        let first = try #require(f.viewModel.toggleInlineFormat(.bold, onBlock: id, range: NSRange(location: 0, length: 1)))
+        #expect(first == NSRange(location: 2, length: 1))
+        #expect(f.viewModel.pendingInlineSelection == .init(blockId: id, range: first))
+        f.viewModel.inlineSelectionHandled()
+        #expect(f.viewModel.pendingInlineSelection == nil)
+
+        let second = try #require(f.viewModel.toggleInlineFormat(.italic, onBlock: id, range: first))
+        #expect(texts(f) == ["***x***"])
+        #expect(second == NSRange(location: 3, length: 1))
+        #expect(f.viewModel.pendingInlineSelection == .init(blockId: id, range: second))
+    }
+
+    @Test func linkToggleRecordsPendingSelection() throws {
+        let f = try makeFixture([(para, "word")])
+        let range = try #require(f.viewModel.toggleLink(onBlock: f.ids[0], range: NSRange(location: 0, length: 4)))
+        #expect(f.viewModel.pendingInlineSelection == .init(blockId: f.ids[0], range: range))
+    }
+
+    @Test func trackerFollowsCorrectedCrossBlockRange() throws {
+        let f = try makeFixture([(para, "Hello world"), (para, "tail end")])
+        let tracker = CrossBlockSelectionTracker()
+        let selected = range(f, (0, 6), (1, 4))
+        tracker.beginSelection(at: selected.start)
+        tracker.extendSelection(to: selected.end)
+        let result = try #require(f.viewModel.applyInlineFormat(.bold, across: selected, tracker: tracker))
+        let order = BlockOrder(blockIds: f.ids)
+        #expect(tracker.range(order: order) == result.selection)
+        #expect(result.selection != selected)
+    }
+
+    @Test func trackerKeepsBackwardDragDirection() throws {
+        let f = try makeFixture([(para, "Hello world"), (para, "tail end")])
+        let tracker = CrossBlockSelectionTracker()
+        let selected = range(f, (0, 6), (1, 4))
+        tracker.beginSelection(at: selected.end)
+        tracker.extendSelection(to: selected.start)
+        let result = try #require(f.viewModel.applyInlineFormat(.bold, across: selected, tracker: tracker))
+        #expect(tracker.anchor == result.selection.end)
+        #expect(tracker.current == result.selection.start)
+    }
 }

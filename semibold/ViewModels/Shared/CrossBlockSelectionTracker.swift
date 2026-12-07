@@ -22,6 +22,15 @@ final class CrossBlockSelectionTracker {
         current = location
     }
 
+    func replaceRange(with range: CrossBlockSelectionRange, order: BlockOrder) {
+        var backward = false
+        if let anchor, let current, let forward = order.isOrdered(anchor, atOrBefore: current) {
+            backward = !forward
+        }
+        anchor = backward ? range.end : range.start
+        current = backward ? range.start : range.end
+    }
+
     func endSelection() {
         isDragging = false
     }

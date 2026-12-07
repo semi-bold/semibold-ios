@@ -20,7 +20,7 @@ enum DividerBlockView {
         item: DocumentItem,
         content: TextContent,
         focusedBlockId: FocusState<String?>.Binding,
-        cursorOffsetToApply: Binding<Int?>,
+        selectionToApply: Binding<NSRange?>,
         onTextChange: @escaping (String) -> Void,
         onEnter: @escaping (String, Int) -> Void,
         onBackspaceAtStart: @escaping (String) -> Void
@@ -29,7 +29,7 @@ enum DividerBlockView {
             item: item,
             content: content,
             focusedBlockId: focusedBlockId,
-            cursorOffsetToApply: cursorOffsetToApply,
+            selectionToApply: selectionToApply,
             textStyle: AppTheme.Typography.body,
             isDividerRow: true,
             onTextChange: onTextChange,

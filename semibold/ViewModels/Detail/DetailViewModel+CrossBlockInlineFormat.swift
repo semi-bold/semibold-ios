@@ -55,6 +55,18 @@ extension DetailViewModel {
         return CrossBlockFormatResult(selection: newSelection, changedBlockIds: changedIds)
     }
 
+    /// Entry point for cross-block Cmd+B/I and toolbar: toggles and keeps the highlight on the same text.
+    @discardableResult
+    func applyInlineFormat(
+        _ kind: InlineFormatKind,
+        across range: CrossBlockSelectionRange,
+        tracker: CrossBlockSelectionTracker
+    ) -> CrossBlockFormatResult? {
+        let result = toggleInlineFormat(kind, across: range)
+        if let result { tracker.replaceRange(with: result.selection, order: BlockOrder(blockIds: items.map(\.id))) }
+        return result
+    }
+
     private static func supportsInlineFormat(_ textKind: String) -> Bool {
         switch textKind {
         case TextItemKind.codeBlock, TextItemKind.divider, TextItemKind.unknown: false

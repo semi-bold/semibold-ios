@@ -146,6 +146,19 @@ final class DetailViewModel {
     /// wherever the text view puts it by default."
     private(set) var focusedBlockCursorOffset: Int?
 
+    struct InlineSelectionRequest: Equatable {
+        let blockId: String
+        let range: NSRange
+    }
+
+    /// Selection the view should restore so the
+    /// same text stays selected; cleared by `inlineSelectionHandled()`.
+    private(set) var pendingInlineSelection: InlineSelectionRequest?
+
+    func requestInlineSelection(blockId: String, range: NSRange) {
+        pendingInlineSelection = InlineSelectionRequest(blockId: blockId, range: range)
+    }
+
     /// The id of a block whose keyboard focus should be explicitly
     /// dropped — the opposite of `focusedBlockId`. Set right after a
     /// block becomes a divider (Slash Command's Divider option, or typing
@@ -816,6 +829,10 @@ final class DetailViewModel {
     func focusHandled() {
         focusedBlockId = nil
         focusedBlockCursorOffset = nil
+    }
+
+    func inlineSelectionHandled() {
+        pendingInlineSelection = nil
     }
 
     /// Clears `blockIdToDefocus` once the view has dropped local keyboard

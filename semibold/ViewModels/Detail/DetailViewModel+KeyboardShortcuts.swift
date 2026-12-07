@@ -85,6 +85,7 @@ extension DetailViewModel {
         let text = textContent(forItemId: blockId).plainText
         let result = InlineFormatToggle.toggle(kind, in: text, range: range)
         if result.text != text { applyPlainTextEdit(result.text, toBlock: blockId) }
+        requestInlineSelection(blockId: blockId, range: result.selection)
         return result.selection
     }
 
@@ -96,6 +97,7 @@ extension DetailViewModel {
         let text = textContent(forItemId: blockId).plainText
         let result = InlineFormatToggle.toggleLink(in: text, range: range)
         if result.text != text { applyPlainTextEdit(result.text, toBlock: blockId) }
+        requestInlineSelection(blockId: blockId, range: result.selection)
         return result.selection
     }
 

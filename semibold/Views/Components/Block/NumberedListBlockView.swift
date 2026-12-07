@@ -23,7 +23,7 @@ enum NumberedListBlockView {
         /// `BlockRowChrome`, which renders the per-level indent.
         depth: Int,
         focusedBlockId: FocusState<String?>.Binding,
-        cursorOffsetToApply: Binding<Int?>,
+        selectionToApply: Binding<NSRange?>,
         onTextChange: @escaping (String) -> Void,
         onEnter: @escaping (String, Int) -> Void,
         onBackspaceAtStart: @escaping (String) -> Void,
@@ -39,7 +39,7 @@ enum NumberedListBlockView {
             item: item,
             content: content,
             focusedBlockId: focusedBlockId,
-            cursorOffsetToApply: cursorOffsetToApply,
+            selectionToApply: selectionToApply,
             textStyle: AppTheme.Typography.body,
             leadingContent: .marker("\(numberedListNumber)."),
             depth: depth,

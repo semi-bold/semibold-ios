@@ -17,7 +17,7 @@ enum ChecklistBlockView {
         /// `BlockRowChrome`, which renders the per-level indent.
         depth: Int,
         focusedBlockId: FocusState<String?>.Binding,
-        cursorOffsetToApply: Binding<Int?>,
+        selectionToApply: Binding<NSRange?>,
         onTextChange: @escaping (String) -> Void,
         onEnter: @escaping (String, Int) -> Void,
         onBackspaceAtStart: @escaping (String) -> Void,
@@ -34,7 +34,7 @@ enum ChecklistBlockView {
             item: item,
             content: content,
             focusedBlockId: focusedBlockId,
-            cursorOffsetToApply: cursorOffsetToApply,
+            selectionToApply: selectionToApply,
             textStyle: AppTheme.Typography.body,
             leadingContent: .checkbox(isChecked: content.isChecked ?? false, action: onToggleChecklist),
             depth: depth,
