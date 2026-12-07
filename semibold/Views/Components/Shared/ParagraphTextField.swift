@@ -126,7 +126,7 @@ struct ParagraphTextField: UIViewRepresentable {
 
         var needsRestyle = false
         if uiView.text != text {
-            replaceText(in: uiView)
+            replaceText(in: uiView, coordinator: context.coordinator)
             needsRestyle = true
         }
 
@@ -152,7 +152,13 @@ struct ParagraphTextField: UIViewRepresentable {
     }
 
     /// Assigning text moves the caret to the end; keep it where the user was.
-    func replaceText(in textView: UITextView) {
+    func replaceText(in textView: UITextView, coordinator: Coordinator? = nil) {
+        // Assigning text would cancel composition; hold the push until it ends.
+        guard textView.markedTextRange == nil else {
+            coordinator?.deferredExternalText = text
+            return
+        }
+        coordinator?.deferredExternalText = nil
         let selection = textView.selectedRange
         textView.text = text
         let length = textView.text.utf16.count
@@ -231,6 +237,25 @@ struct ParagraphTextField: UIViewRepresentable {
             return false
         }
 
+        var deferredExternalText: String?
+
+        /// Styling is skipped while composing; catch up once the syllable commits.
+        func compositionDidEnd(_ textView: UITextView) {
+            guard textView.markedTextRange == nil else { return }
+            if let deferred = deferredExternalText {
+                deferredExternalText = nil
+                // Binding was overwritten by the composing text; the external value wins.
+                parent.text = deferred
+                parent.replaceText(in: textView, coordinator: self)
+                parent.onTextChange(deferred)
+            }
+            parent.restyle(textView)
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            compositionDidEnd(textView)
+        }
+
         func textViewDidChange(_ textView: UITextView) {
             parent.restyle(textView)
             parent.text = textView.text
@@ -268,6 +293,11 @@ struct ParagraphTextField: UIViewRepresentable {
 final class IndentableTextView: UITextView {
     var onIndent: (() -> Void)?
     var onOutdent: (() -> Void)?
+
+    override func unmarkText() {
+        super.unmarkText()
+        (delegate as? ParagraphTextField.Coordinator)?.compositionDidEnd(self)
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         var commands: [UIKeyCommand] = []

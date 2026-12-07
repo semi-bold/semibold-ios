@@ -109,4 +109,82 @@ struct ParagraphTextFieldCaretTests {
         field.replaceText(in: tv)
         #expect(tv.selectedRange == NSRange(location: 1, length: 0))
     }
+
+    @Test("a stale external push and restyle mid-composition leave the marked text intact")
+    func compositionSurvivesStalePush() {
+        let (tv, field, box) = makeSUT("**ab**")
+        tv.selectedRange = NSRange(location: 6, length: 0)
+        tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0))
+        #expect(tv.markedTextRange != nil)
+        #expect(tv.text == "**ab**ㄱ")
+
+        box.text = "**ab**"
+        field.replaceText(in: tv, coordinator: box.coordinator)
+        field.restyle(tv)
+        #expect(tv.markedTextRange != nil)
+        #expect(tv.text == "**ab**ㄱ")
+
+        tv.setMarkedText("가", selectedRange: NSRange(location: 1, length: 0))
+        #expect(tv.markedTextRange != nil)
+        tv.setMarkedText("각", selectedRange: NSRange(location: 1, length: 0))
+        tv.unmarkText()
+        #expect(tv.markedTextRange == nil)
+        #expect(box.coordinator?.deferredExternalText == nil)
+        #expect(tv.text == "**ab**")
+        #expect(box.text == "**ab**")
+        #expect(isBold(tv, at: 3))
+    }
+
+    @Test("composition without a push commits the syllable and styles it")
+    func compositionCommits() {
+        let (tv, _, box) = makeSUT("**ab**")
+        tv.selectedRange = NSRange(location: 6, length: 0)
+        tv.setMarkedText("각", selectedRange: NSRange(location: 1, length: 0))
+        tv.unmarkText()
+        #expect(tv.text == "**ab**각")
+        #expect(box.text == "**ab**각")
+        #expect(tv.selectedRange == NSRange(location: 7, length: 0))
+        #expect(!isBold(tv, at: 6))
+        #expect(isBold(tv, at: 3))
+    }
+
+    @Test("an external push during composition is applied to view and binding once it ends")
+    func deferredPush() {
+        let (tv, field, box) = makeSUT("hello")
+        tv.selectedRange = NSRange(location: 5, length: 0)
+        tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0))
+        box.text = "**xy**"
+        field.replaceText(in: tv, coordinator: box.coordinator)
+        #expect(tv.text == "helloㄱ")
+        tv.unmarkText()
+        #expect(tv.text == "**xy**")
+        #expect(box.text == "**xy**")
+        #expect(isBold(tv, at: 3))
+    }
+
+    @Test("composing inside a bold span is styled bold once it commits")
+    func compositionInsideSpan() {
+        let (tv, field, _) = makeSUT("**ab**")
+        tv.selectedRange = NSRange(location: 4, length: 0)
+        tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0))
+        field.restyle(tv)
+        tv.setMarkedText("가", selectedRange: NSRange(location: 1, length: 0))
+        #expect(tv.markedTextRange != nil)
+        tv.unmarkText()
+        #expect(tv.text == "**ab가**")
+        #expect(tv.selectedRange == NSRange(location: 5, length: 0))
+        #expect(isBold(tv, at: 4))
+        #expect(isBold(tv, at: 2))
+    }
+
+    @Test("an external push applies normally once composition has ended")
+    func pushAfterComposition() {
+        let (tv, field, box) = makeSUT("a")
+        tv.selectedRange = NSRange(location: 1, length: 0)
+        tv.setMarkedText("ㄱ", selectedRange: NSRange(location: 1, length: 0))
+        tv.unmarkText()
+        box.text = "zz"
+        field.replaceText(in: tv)
+        #expect(tv.text == "zz")
+    }
 }
