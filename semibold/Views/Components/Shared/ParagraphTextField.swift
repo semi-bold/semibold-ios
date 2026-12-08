@@ -423,15 +423,18 @@ final class AccessoryToolbarCoordinator: NSObject {
     static let buttonTouchSize: CGFloat = 44
     static let barHeight: CGFloat = AppTheme.Spacing.xxxl
     static let buttonVisualSize: CGFloat = AppTheme.Spacing.xl
-    static let buttonVisualGap: CGFloat = 6
-    // 버튼 배경 간 간격(Figma 38pt). 터치 영역(44pt)은 이만큼 겹친다.
+    static let buttonVisualGap: CGFloat = AppTheme.Spacing.sm
+    // 버튼 배경 간 간격 8pt → 피치 40pt. 터치 영역(44pt)은 4pt씩 겹친다.
     static let buttonPitch: CGFloat = buttonVisualSize + buttonVisualGap
     static let buttonSpacing: CGFloat = buttonPitch - buttonTouchSize
     static let hairline: CGFloat = 1
     static let separatorWidth: CGFloat = hairline
     static let separatorHeight: CGFloat = AppTheme.Spacing.lg
+    // 아이콘 고유 크기(스페이싱 아님).
     static let iconPointSize: CGFloat = 20
     static let iconBoxSize: CGFloat = 20
+    // 구분선 양옆도 버튼 배경과 같은 간격이 되도록 터치 여백을 뺀 값.
+    static let separatorSpacing: CGFloat = buttonVisualGap - (buttonTouchSize - buttonVisualSize) / 2
 
     lazy var accessoryView: UIView = {
         let container = UIView(frame: CGRect(
@@ -475,7 +478,7 @@ final class AccessoryToolbarCoordinator: NSObject {
     lazy var dismissButton = makeButton(
         image: UIImage(named: "IconKeyboardHide")?.withRenderingMode(.alwaysTemplate),
         label: "키보드 내리기",
-        tint: UIColor(AppTheme.Colors.Content.strong),
+        tint: UIColor(AppTheme.Colors.Content.primary),
         action: #selector(handleDismissTap)
     )
 
@@ -579,7 +582,7 @@ final class AccessoryToolbarButton: UIButton {
         let side = AccessoryToolbarCoordinator.buttonVisualSize
         backgroundPlate.isUserInteractionEnabled = false
         backgroundPlate.backgroundColor = UIColor(AppTheme.Colors.Neutral.n700)
-        backgroundPlate.layer.cornerRadius = AppTheme.Radius.toolbarButton
+        backgroundPlate.layer.cornerRadius = AppTheme.Radius.md
         backgroundPlate.translatesAutoresizingMaskIntoConstraints = false
         insertSubview(backgroundPlate, at: 0)
         NSLayoutConstraint.activate([
@@ -607,8 +610,8 @@ final class AccessoryToolbarButton: UIButton {
 }
 
 /// Bar from `KeyboardToolbar_States`: left-aligned button group, dismiss
-/// pinned right. Buttons are 44pt wide but laid out at the Figma 38pt pitch
-/// (hit areas overlap by the 6pt visual gap).
+/// pinned right. Buttons are 44pt wide but their 32pt plates sit 8pt apart,
+/// so neighbouring hit areas overlap; `hitTest` splits the overlap evenly.
 final class AccessoryToolbarView: UIView {
     let separator = UIView()
     private let leadingStack = UIStackView()
@@ -669,10 +672,9 @@ final class AccessoryToolbarView: UIView {
     func setLeadingViews(_ views: [UIView]) {
         leadingStack.arrangedSubviews.forEach { leadingStack.removeArrangedSubview($0); $0.removeFromSuperview() }
         views.forEach { leadingStack.addArrangedSubview($0) }
-        // 구분선 양옆은 버튼 터치 여백(6pt)이 이미 보이는 간격이라 추가 간격이 없다.
         if let index = views.firstIndex(of: separator) {
-            leadingStack.setCustomSpacing(0, after: views[index - 1])
-            leadingStack.setCustomSpacing(0, after: separator)
+            leadingStack.setCustomSpacing(AccessoryToolbarCoordinator.separatorSpacing, after: views[index - 1])
+            leadingStack.setCustomSpacing(AccessoryToolbarCoordinator.separatorSpacing, after: separator)
         }
     }
 }

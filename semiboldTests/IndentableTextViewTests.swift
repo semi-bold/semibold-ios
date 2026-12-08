@@ -173,26 +173,55 @@ struct AccessoryToolbarCoordinatorTests {
         #expect(coordinator.italicButton.accessibilityLabel == "기울임")
         #expect(coordinator.codeButton.accessibilityLabel == "코드")
         #expect(coordinator.toolbar.separator.bounds.size == CGSize(width: 1, height: 24))
-        // Figma: visual backgrounds at x = 8, 46, 84 (44pt frames start 6pt earlier).
-        #expect(coordinator.boldButton.convert(CGPoint.zero, to: coordinator.toolbar).x == 2)
-        #expect(coordinator.italicButton.convert(CGPoint.zero, to: coordinator.toolbar).x == 40)
-        #expect(coordinator.codeButton.convert(CGPoint.zero, to: coordinator.toolbar).x == 78)
-        #expect(coordinator.dismissButton.convert(CGPoint(x: 44, y: 0), to: coordinator.toolbar).x == 390 - 2)
-        #expect(coordinator.toolbar.bounds.height == 48)
+        // Plates at x = 8, 48, 88 (44pt frames start 6pt earlier); separator 8pt after code's plate.
+        let toolbar = coordinator.toolbar
+        #expect(coordinator.boldButton.convert(CGPoint.zero, to: toolbar).x == 2)
+        #expect(coordinator.italicButton.convert(CGPoint.zero, to: toolbar).x == 42)
+        #expect(coordinator.codeButton.convert(CGPoint.zero, to: toolbar).x == 82)
+        #expect(toolbar.separator.convert(CGPoint.zero, to: toolbar).x == 128)
+        #expect(coordinator.outdentButton.convert(CGPoint(x: 6, y: 0), to: toolbar).x == 137)
+        #expect(coordinator.indentButton.convert(CGPoint(x: 6, y: 0), to: toolbar).x == 177)
+        #expect(coordinator.dismissButton.convert(CGPoint(x: 6, y: 0), to: toolbar).x == 350)
+        #expect(coordinator.dismissButton.convert(CGPoint(x: 38, y: 0), to: toolbar).x == 390 - 8)
+        #expect(toolbar.bounds.height == 48)
     }
 
-    @Test("A tap in the 6pt overlap goes to the nearer button")
-    func overlapHitTestSplitsEvenly() {
+    @Test("Hit-testing: plates map to their own button, overlaps split at the midpoint, edges keep 44pt")
+    func hitTestSplitsOverlapAndKeepsPlates() {
         let coordinator = AccessoryToolbarCoordinator.shared
-        coordinator.configure(canIndent: false, canOutdent: false, onIndent: nil, onOutdent: nil, onDismissKeyboard: {})
+        coordinator.configure(canIndent: true, canOutdent: true, onIndent: {}, onOutdent: {}, onDismissKeyboard: {})
         let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 56))
         host.addSubview(coordinator.accessoryView)
         coordinator.accessoryView.frame = host.bounds
         host.layoutIfNeeded()
+        let toolbar = coordinator.toolbar
+        let y: CGFloat = 24
 
-        // Bold spans x 2...46, italic 40...84; overlap midpoint is 43.
-        #expect(coordinator.toolbar.hitTest(CGPoint(x: 42.5, y: 24), with: nil) === coordinator.boldButton)
-        #expect(coordinator.toolbar.hitTest(CGPoint(x: 43.5, y: 24), with: nil) === coordinator.italicButton)
+        let buttons = [
+            coordinator.boldButton, coordinator.italicButton, coordinator.codeButton,
+            coordinator.outdentButton, coordinator.indentButton, coordinator.dismissButton
+        ]
+        for button in buttons {
+            let frame = button.convert(button.bounds, to: toolbar)
+            let plateMinX = frame.minX + 6
+            for x in [plateMinX + 0.5, frame.midX, plateMinX + 31.5] {
+                #expect(toolbar.hitTest(CGPoint(x: x, y: y), with: nil) === button)
+            }
+        }
+
+        // Adjacent overlaps (4pt) split at the midpoint.
+        for (left, right) in [(buttons[0], buttons[1]), (buttons[1], buttons[2]), (buttons[3], buttons[4])] {
+            let mid = left.convert(left.bounds, to: toolbar).maxX - 2
+            #expect(toolbar.hitTest(CGPoint(x: mid - 0.5, y: y), with: nil) === left)
+            #expect(toolbar.hitTest(CGPoint(x: mid + 0.5, y: y), with: nil) === right)
+        }
+
+        // Edge buttons keep the full 44pt.
+        #expect(toolbar.hitTest(CGPoint(x: 2.5, y: y), with: nil) === coordinator.boldButton)
+        #expect(toolbar.hitTest(CGPoint(x: 43.5, y: 2), with: nil) === coordinator.boldButton)
+        let dismissFrame = coordinator.dismissButton.convert(coordinator.dismissButton.bounds, to: toolbar)
+        #expect(toolbar.hitTest(CGPoint(x: dismissFrame.minX + 0.5, y: y), with: nil) === coordinator.dismissButton)
+        #expect(toolbar.hitTest(CGPoint(x: dismissFrame.maxX - 0.5, y: y), with: nil) === coordinator.dismissButton)
     }
 
     @Test("Toolbar button glyphs are laid out in front of the background plate")
