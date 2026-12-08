@@ -5,6 +5,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
     var tracker: CrossBlockSelectionTracker
     var blockOrder: BlockOrder
     var onSelectionBegan: () -> Void
+    var onMenuItem: (TextSelectionMenuItem, TextSelectionMenuSelection) -> Void
 
     func makeUIView(context: Context) -> HostView {
         let view = HostView()
@@ -19,6 +20,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         view.coordinator = context.coordinator
         context.coordinator.hostView = view
         context.coordinator.recognizer = recognizer
+        context.coordinator.installMenu(on: view)
         return view
     }
 
@@ -30,6 +32,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: HostView, coordinator: Coordinator) {
         coordinator.detachRecognizer()
+        coordinator.removeMenu()
     }
 
     func makeCoordinator() -> Coordinator {
@@ -116,8 +119,91 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         let dragThreshold: CGFloat = 10
 
+        private var menuPresenter: TextSelectionMenuPresenter?
+        private var selectionObserver: NSObjectProtocol?
+        private var pendingNativeMenu: DispatchWorkItem?
+        private var ignoreNativeSelectionUntil = Date.distantPast
+
         init(_ parent: CrossBlockSelectionOverlay) {
             self.parent = parent
+        }
+
+        // MARK: - Selection menu
+
+        func installMenu(on hostView: HostView) {
+            let presenter = TextSelectionMenuPresenter(host: hostView)
+            presenter.onSelect = { [weak self] item in self?.perform(item) }
+            menuPresenter = presenter
+            selectionObserver = NotificationCenter.default.addObserver(
+                forName: .blockTextSelectionDidChange, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.nativeSelectionDidChange() }
+            }
+        }
+
+        func removeMenu() {
+            pendingNativeMenu?.cancel()
+            if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
+            selectionObserver = nil
+            menuPresenter?.dismiss()
+            menuPresenter = nil
+        }
+
+        private func currentMenuSelection() -> TextSelectionMenuSelection? {
+            TextSelectionMenuSelection.resolve(
+                trackerRange: parent.tracker.range(order: parent.blockOrder),
+                order: parent.blockOrder,
+                nativeSelection: { blockId in
+                    guard let textView = BlockTextViewRegistry.shared.textView(for: blockId),
+                          textView.isFirstResponder else { return nil }
+                    return textView.selectedRange
+                }
+            )
+        }
+
+        private func presentMenuIfSelectionNonEmpty() {
+            guard let hostView, let selection = currentMenuSelection() else {
+                menuPresenter?.dismiss()
+                return
+            }
+            let candidates = parent.blockOrder.blockIds.compactMap { blockId -> (blockId: String, textView: UITextView)? in
+                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId) else { return nil }
+                return (blockId, textView)
+            }
+            let rects = CrossBlockSelectionHighlightGeometry.highlights(
+                for: selection.range, order: parent.blockOrder, candidates: candidates, in: hostView
+            ).flatMap(\.rects)
+            let union = rects.dropFirst().reduce(rects.first ?? .null) { $0.union($1) }
+            let visible = union.intersection(hostView.bounds)
+            let anchor = visible.isNull ? CGRect(x: hostView.bounds.midX, y: hostView.bounds.midY, width: 0, height: 0) : visible
+            menuPresenter?.present(.selection, at: anchor)
+        }
+
+        private func nativeSelectionDidChange() {
+            pendingNativeMenu?.cancel()
+            guard Date() >= ignoreNativeSelectionUntil else { return }
+            guard parent.tracker.range(order: parent.blockOrder).map({ !$0.isCollapsed }) != true else { return }
+            guard currentMenuSelection() != nil else {
+                menuPresenter?.dismiss()
+                return
+            }
+            let work = DispatchWorkItem { [weak self] in self?.presentMenuIfSelectionNonEmpty() }
+            pendingNativeMenu = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay, execute: work)
+        }
+
+        private func perform(_ item: TextSelectionMenuItem) {
+            guard let selection = currentMenuSelection() else { return }
+            ignoreNativeSelectionUntil = Date().addingTimeInterval(AppTheme.Timing.nativeSelectionMenuDelay * 2)
+            if item == .selectAll { parent.onSelectionBegan() }
+            parent.onMenuItem(item, selection)
+            if item == .cut, let blockId = selection.nativeBlockId {
+                BlockTextViewRegistry.shared.textView(for: blockId)?.selectedRange =
+                    NSRange(location: selection.range.start.offset, length: 0)
+            }
+            if item == .selectAll {
+                DispatchQueue.main.async { [weak self] in self?.presentMenuIfSelectionNonEmpty() }
+            }
         }
 
         func attachRecognizerIfNeeded() {
@@ -162,6 +248,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                     let distance = hypot(point.x - pressDownPoint.x, point.y - pressDownPoint.y)
                     guard distance >= dragThreshold else { return }
                     hasStartedDragging = true
+                    pendingNativeMenu?.cancel()
+                    menuPresenter?.dismiss()
                     guard let anchorLocation = resolveLocation(at: pressDownPoint, in: hostView) else {
                         hasStartedDragging = false
                         return
@@ -177,6 +265,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             case .ended, .cancelled, .failed:
                 if hasStartedDragging {
                     parent.tracker.endSelection()
+                    presentMenuIfSelectionNonEmpty()
                 }
                 pressDownPoint = nil
                 hasStartedDragging = false
@@ -190,6 +279,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         func refreshHighlights(in hostView: HostView) {
             guard let range = parent.tracker.range(order: parent.blockOrder) else {
                 hostView.clearHighlights()
+                if currentMenuSelection() == nil { menuPresenter?.dismiss() }
                 return
             }
             let candidates = parent.blockOrder.blockIds.compactMap { blockId -> (blockId: String, textView: UITextView)? in

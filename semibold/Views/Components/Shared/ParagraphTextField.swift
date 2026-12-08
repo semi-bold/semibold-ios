@@ -315,6 +315,11 @@ final class IndentableTextView: UITextView {
 
     var pasteboard: UIPasteboard = .general
 
+    /// Broadcasts via notification instead of the delegate so SwiftUI never observes selection changes.
+    override var selectedTextRange: UITextRange? {
+        didSet { NotificationCenter.default.post(name: .blockTextSelectionDidChange, object: self) }
+    }
+
     override func copy(_ sender: Any?) {
         writeSelectionAsPlainText()
     }

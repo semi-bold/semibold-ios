@@ -52,6 +52,13 @@ enum AppTheme {
         static let xxxl: CGFloat = 48
     }
 
+    /// Interaction timing.
+    enum Timing {
+        /// Pause after a native selection change before the menu appears, so
+        /// handle drags don't flash it and programmatic re-selection can settle.
+        static let nativeSelectionMenuDelay: TimeInterval = 0.35
+    }
+
     /// Corner radius scale.
     enum Radius {
         static let sm: CGFloat = 4

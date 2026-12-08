@@ -1,0 +1,59 @@
+import UIKit
+
+@MainActor
+final class TextSelectionMenuPresenter: NSObject, @preconcurrency UIEditMenuInteractionDelegate {
+    var onSelect: (TextSelectionMenuItem) -> Void = { _ in }
+
+    private var interaction: UIEditMenuInteraction?
+    private var items: [TextSelectionMenuItem] = []
+    private var sourceRect: CGRect = .zero
+
+    init(host: UIView) {
+        super.init()
+        let interaction = UIEditMenuInteraction(delegate: self)
+        host.addInteraction(interaction)
+        self.interaction = interaction
+    }
+
+    func present(_ configuration: TextSelectionMenuConfiguration, at rect: CGRect) {
+        items = configuration.items
+        sourceRect = rect
+        let menu = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.midY))
+        interaction?.presentEditMenu(with: menu)
+    }
+
+    func dismiss() {
+        interaction?.dismissMenu()
+    }
+
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction,
+        menuFor configuration: UIEditMenuConfiguration,
+        suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        UIMenu(children: items.map { item in
+            UIAction(title: item.title) { [weak self] _ in self?.onSelect(item) }
+        })
+    }
+
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction,
+        targetRectFor configuration: UIEditMenuConfiguration
+    ) -> CGRect {
+        sourceRect
+    }
+}
+
+extension TextSelectionMenuItem {
+    var title: String {
+        switch self {
+        case .copy: "복사"
+        case .cut: "잘라내기"
+        case .paste: "붙여넣기"
+        case .select: "선택"
+        case .selectAll: "전체 선택"
+        case .bold: "B"
+        case .italic: "I"
+        }
+    }
+}
