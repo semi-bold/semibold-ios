@@ -32,7 +32,7 @@ final class TextSelectionMenuPresenter: NSObject, @preconcurrency UIEditMenuInte
         suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
         UIMenu(children: items.map { item in
-            UIAction(title: item.title) { [weak self] _ in self?.onSelect(item) }
+            UIAction(title: item.title, image: item.symbolName.flatMap { UIImage(systemName: $0) }) { [weak self] _ in self?.onSelect(item) }
         })
     }
 
@@ -52,8 +52,17 @@ extension TextSelectionMenuItem {
         case .paste: "붙여넣기"
         case .select: "선택"
         case .selectAll: "전체 선택"
-        case .bold: "B"
-        case .italic: "I"
+        case .bold: "굵게"
+        case .italic: "기울임"
+        }
+    }
+
+    /// Figma shows Bold/Italic as glyphs; the edit menu renders an image-only item and keeps the title for VoiceOver.
+    var symbolName: String? {
+        switch self {
+        case .bold: "bold"
+        case .italic: "italic"
+        default: nil
         }
     }
 }
