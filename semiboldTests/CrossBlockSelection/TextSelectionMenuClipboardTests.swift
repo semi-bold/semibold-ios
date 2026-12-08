@@ -171,6 +171,252 @@ struct TextSelectionMenuClipboardTests {
         #expect(board.data(forPasteboardType: BlockClipboardPayload.utType.identifier) != nil)
     }
 
+    private func caret(_ blockId: String, _ offset: Int) -> DetailViewModel.InlineSelectionRequest {
+        DetailViewModel.InlineSelectionRequest(blockId: blockId, range: NSRange(location: offset, length: 0))
+    }
+
+    @Test("paste of plain text over a native word selection replaces the word and puts the caret after it")
+    func nativePastePlainText() throws {
+        let fixture = try makeFixture()
+        let board = try pasteboard("TextSelectionMenuClipboardTests.pasteNativePlain")
+        defer { UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.pasteNativePlain")) }
+        board.string = "there"
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(fixture.viewModel.items.count == 3)
+        #expect(fixture.viewModel.textContent(forItemId: fixture.paragraph.id).plainText == "Hello there")
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.paragraph.id, 11))
+    }
+
+    @Test("paste of an app payload over a native selection removes the text, then inserts the blocks after the block")
+    func nativePasteAppPayload() throws {
+        let fixture = try makeFixture()
+        let source = try pasteboard("TextSelectionMenuClipboardTests.pasteNativePayloadSource")
+        let board = try pasteboard("TextSelectionMenuClipboardTests.pasteNativePayload")
+        defer {
+            UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.pasteNativePayloadSource"))
+            UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.pasteNativePayload"))
+        }
+        let (copySelection, copyTracker) = dragSelection(fixture)
+        fixture.viewModel.performSelectionMenuItem(.copy, selection: copySelection, tracker: copyTracker, pasteboard: source)
+        board.items = source.items
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        let texts = fixture.viewModel.items.map { fixture.viewModel.textContent(forItemId: $0.id).plainText }
+        #expect(texts == ["Hello ", "world", "item one", "item", "item one", "item two"])
+        #expect(fixture.viewModel.items[1].listGroupId != fixture.group.id)
+        #expect(fixture.viewModel.items[2].listGroupId == fixture.viewModel.items[3].listGroupId)
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.viewModel.items[3].id, 4))
+    }
+
+    @Test("paste of plain text over a cross-block selection removes the range, then inserts at the start")
+    func crossBlockPastePlainText() throws {
+        let fixture = try makeFixture()
+        let board = try pasteboard("TextSelectionMenuClipboardTests.pasteCrossPlain")
+        defer { UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.pasteCrossPlain")) }
+        board.string = "X"
+        let (selection, tracker) = dragSelection(fixture)
+
+        fixture.viewModel.performSelectionMenuItem(.paste, selection: selection, tracker: tracker, pasteboard: board)
+
+        #expect(fixture.viewModel.items.map(\.id) == [fixture.paragraph.id, fixture.bulletTwo.id])
+        #expect(fixture.viewModel.textContent(forItemId: fixture.paragraph.id).plainText == "Hello X")
+        #expect(fixture.viewModel.textContent(forItemId: fixture.bulletTwo.id).plainText == " two")
+        #expect(tracker.range(order: BlockOrder(blockIds: fixture.viewModel.items.map(\.id))) == nil)
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.paragraph.id, 7))
+    }
+
+    @Test("paste of multi-line text over a cross-block selection inserts parsed blocks between the trimmed ends")
+    func crossBlockPasteMultiLine() throws {
+        let fixture = try makeFixture()
+        let board = try pasteboard("TextSelectionMenuClipboardTests.pasteCrossMulti")
+        defer { UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.pasteCrossMulti")) }
+        board.string = "- a\n- b"
+        let (selection, tracker) = dragSelection(fixture)
+
+        fixture.viewModel.performSelectionMenuItem(.paste, selection: selection, tracker: tracker, pasteboard: board)
+
+        let texts = fixture.viewModel.items.map { fixture.viewModel.textContent(forItemId: $0.id).plainText }
+        #expect(texts == ["Hello ", "a", "b", " two"])
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.viewModel.items[2].id, 1))
+    }
+
+    @Test("paste with an empty pasteboard changes nothing, selection text included")
+    func pasteEmptyPasteboard() throws {
+        let fixture = try makeFixture()
+        let board = try pasteboard("TextSelectionMenuClipboardTests.pasteEmpty")
+        defer { UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.pasteEmpty")) }
+        board.items = []
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(fixture.viewModel.items.count == 3)
+        #expect(fixture.viewModel.textContent(forItemId: fixture.paragraph.id).plainText == "Hello world")
+        #expect(fixture.viewModel.pendingInlineSelection == nil)
+    }
+
+    private func texts(_ fixture: Fixture) -> [String] {
+        fixture.viewModel.items.map { fixture.viewModel.textContent(forItemId: $0.id).plainText }
+    }
+
+    private func copiedBoard(_ name: String, from fixture: Fixture, selection: TextSelectionMenuSelection, tracker: CrossBlockSelectionTracker) throws -> UIPasteboard {
+        let board = try pasteboard(name)
+        fixture.viewModel.performSelectionMenuItem(.copy, selection: selection, tracker: tracker, pasteboard: board)
+        return board
+    }
+
+    @Test("a copied single paragraph pastes inline over a native selection, caret after it")
+    func singleParagraphPayloadInline() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteSingleParagraph"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try copiedBoard(name, from: fixture, selection: nativeSelection(fixture.paragraph.id, 0, 5), tracker: CrossBlockSelectionTracker())
+        #expect(board.data(forPasteboardType: BlockClipboardPayload.utType.identifier) != nil)
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.bulletOne.id, 0, 4), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello world", "Hello one", "item two"])
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.bulletOne.id, 5))
+    }
+
+    @Test("a multi-block payload pasted over a mid-block selection splits the block around it")
+    func multiBlockPayloadSplitsBlock() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteSplit"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let (copySelection, copyTracker) = dragSelection(fixture)
+        let board = try copiedBoard(name, from: fixture, selection: copySelection, tracker: copyTracker)
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 3), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello ", "world", "item one", "item", "ld", "item one", "item two"])
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.viewModel.items[3].id, 4))
+    }
+
+    @Test("a multi-line external paste at a mid-block caret splits the block")
+    func multiLineAtCaret() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteCaretMulti"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try pasteboard(name)
+        board.string = "a\nb"
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 5, 0), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello", "a", "b", " world", "item one", "item two"])
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.viewModel.items[2].id, 1))
+    }
+
+    @Test("a single plain line at a collapsed caret is inserted inline")
+    func collapsedCaretInline() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteCaretInline"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try pasteboard(name)
+        board.string = ","
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 5, 0), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello, world", "item one", "item two"])
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.paragraph.id, 6))
+    }
+
+    @Test("a cross-block selection replaced by an app payload inserts the blocks between the trimmed ends")
+    func crossBlockPayload() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteCrossPayload"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let (copySelection, copyTracker) = dragSelection(fixture)
+        let board = try copiedBoard(name, from: fixture, selection: copySelection, tracker: copyTracker)
+        let (selection, tracker) = dragSelection(fixture)
+
+        fixture.viewModel.performSelectionMenuItem(.paste, selection: selection, tracker: tracker, pasteboard: board)
+
+        #expect(texts(fixture) == ["Hello ", "world", "item one", "item", " two"])
+        #expect(fixture.viewModel.pendingInlineSelection == caret(fixture.viewModel.items[3].id, 4))
+    }
+
+    @Test("a markdown-prefixed single line over a native selection becomes a list block, not inline text")
+    func markdownLineIsABlock() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteMarkdownLine"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try pasteboard(name)
+        board.string = "- a"
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello ", "a", "item one", "item two"])
+        #expect(fixture.viewModel.textContent(forItemId: fixture.viewModel.items[1].id).textKind == TextItemKind.bulletedListItem)
+    }
+
+    @Test("pasting over a fully selected block replaces it without leaving an empty block")
+    func emptiedBlockIsRemoved() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteEmptied"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try pasteboard(name)
+        board.string = "a\nb"
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 0, 11), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["a", "b", "item one", "item two"])
+    }
+
+    @Test("an undecodable app payload with no plain string is treated as empty and nothing is deleted")
+    func corruptPayloadKeepsSelection() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteCorrupt"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try pasteboard(name)
+        board.setData(Data("junk".utf8), forPasteboardType: BlockClipboardPayload.utType.identifier)
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello world", "item one", "item two"])
+        #expect(fixture.viewModel.errorMessage == nil)
+    }
+
+    @Test("an undecodable app payload falls back to the plain string")
+    func corruptPayloadFallsBackToText() throws {
+        let fixture = try makeFixture()
+        let name = "TextSelectionMenuClipboardTests.pasteCorruptFallback"
+        defer { UIPasteboard.remove(withName: .init(name)) }
+        let board = try pasteboard(name)
+        board.items = [[
+            BlockClipboardPayload.utType.identifier: Data("junk".utf8),
+            UTType.plainText.identifier: Data("there".utf8)
+        ]]
+
+        fixture.viewModel.performSelectionMenuItem(
+            .paste, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: CrossBlockSelectionTracker(), pasteboard: board
+        )
+
+        #expect(texts(fixture) == ["Hello there", "item one", "item two"])
+    }
+
     @Test("taps are ignored by the selection cancel catcher while the menu is visible, so the menu action still finds the selection")
     func menuTapDoesNotCancelSelection() {
         let tracker = CrossBlockSelectionTracker()

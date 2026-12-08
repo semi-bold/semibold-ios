@@ -13,10 +13,12 @@ extension DetailViewModel {
         }
         guard let text = pasteboard.string, !text.isEmpty else { return [] }
         guard let anchorIndex = items.firstIndex(where: { $0.id == location.blockId }) else { return [] }
+        return insertExternalTextBlocks(text, at: location.offset <= 0 ? anchorIndex : anchorIndex + 1)
+    }
 
+    func insertExternalTextBlocks(_ text: String, at insertIndex: Int) -> [DocumentItem] {
         let lines = text.components(separatedBy: "\n")
 
-        let insertIndex = location.offset <= 0 ? anchorIndex : anchorIndex + 1
         let lowerOrderKey = insertIndex > 0 ? items[insertIndex - 1].orderKey : nil
         let upperOrderKey = items.indices.contains(insertIndex) ? items[insertIndex].orderKey : nil
         let orderKeys = Self.sequentialOrderKeys(
