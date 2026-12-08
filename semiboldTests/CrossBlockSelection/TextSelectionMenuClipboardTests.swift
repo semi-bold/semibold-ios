@@ -86,6 +86,21 @@ struct TextSelectionMenuClipboardTests {
         #expect(fixture.viewModel.textContent(forItemId: fixture.paragraph.id).plainText == "Hello world")
     }
 
+    @Test("select at a caret selects the word there; in whitespace or an empty block it does nothing")
+    func selectWordAtCaret() throws {
+        let fixture = try makeFixture()
+        let tracker = CrossBlockSelectionTracker()
+
+        fixture.viewModel.performSelectionMenuItem(.select, selection: nativeSelection(fixture.paragraph.id, 8, 0), tracker: tracker)
+        #expect(fixture.viewModel.pendingInlineSelection == DetailViewModel.InlineSelectionRequest(
+            blockId: fixture.paragraph.id, range: NSRange(location: 6, length: 5)
+        ))
+
+        fixture.viewModel.inlineSelectionHandled()
+        fixture.viewModel.performSelectionMenuItem(.select, selection: nativeSelection("missing", 0, 0), tracker: tracker)
+        #expect(fixture.viewModel.pendingInlineSelection == nil)
+    }
+
     @Test("native in-block cut removes only the word and requests a caret at the cut start")
     func nativeCut() throws {
         let fixture = try makeFixture()

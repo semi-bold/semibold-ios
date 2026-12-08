@@ -5,6 +5,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
     var tracker: CrossBlockSelectionTracker
     var blockOrder: BlockOrder
     var onSelectionBegan: () -> Void
+    var onCaretRequested: (String, Int) -> Void
     var onMenuItem: (TextSelectionMenuItem, TextSelectionMenuSelection) -> Void
 
     func makeUIView(context: Context) -> HostView {
@@ -20,6 +21,10 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         view.coordinator = context.coordinator
         context.coordinator.hostView = view
         context.coordinator.recognizer = recognizer
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        context.coordinator.tapRecognizer = tap
         context.coordinator.installMenu(on: view)
         return view
     }
@@ -110,6 +115,12 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         var parent: CrossBlockSelectionOverlay
         weak var hostView: HostView?
         var recognizer: UILongPressGestureRecognizer?
+        var tapRecognizer: UITapGestureRecognizer?
+        private var caretBeforeTouch: EmptyCaretMenuTrigger.Caret?
+        private var menuVisibleBeforeTouch = false
+        private var pendingCaretMenu: DispatchWorkItem?
+        private var pendingTapMenu: DispatchWorkItem?
+        private var longPressRecognizedInTouch = false
         private weak var attachedScrollView: UIScrollView?
 
         private let autoScroller = CrossBlockSelectionAutoScroller()
@@ -149,6 +160,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 guard let textView = note.object as? UITextView, BlockTextViewRegistry.shared.contains(textView) else { return }
                 MainActor.assumeIsolated {
                     self?.pendingNativeMenu?.cancel()
+                    self?.pendingCaretMenu?.cancel()
+                    self?.pendingTapMenu?.cancel()
                     self?.menuPresenter?.dismiss()
                 }
             }
@@ -172,6 +185,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         func removeMenu() {
             pendingNativeMenu?.cancel()
+            pendingCaretMenu?.cancel()
+            pendingTapMenu?.cancel()
             if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
             selectionObserver = nil
             if let textEditObserver { NotificationCenter.default.removeObserver(textEditObserver) }
@@ -215,6 +230,83 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             menuPresenter?.present(.selection, at: visible)
         }
 
+        private func focusedCaret() -> EmptyCaretMenuTrigger.Caret? {
+            guard parent.tracker.range(order: parent.blockOrder).map({ !$0.isCollapsed }) != true else { return nil }
+            for blockId in parent.blockOrder.blockIds {
+                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId), textView.isFirstResponder else { continue }
+                let range = textView.selectedRange
+                return range.length == 0 ? EmptyCaretMenuTrigger.Caret(blockId: blockId, offset: range.location) : nil
+            }
+            return nil
+        }
+
+        private func presentEmptyCaretMenu(expecting caret: EmptyCaretMenuTrigger.Caret) {
+            guard let hostView, focusedCaret() == caret,
+                  let textView = BlockTextViewRegistry.shared.textView(for: caret.blockId),
+                  let end = textView.selectedTextRange?.end else { return }
+            let rect = textView.convert(textView.caretRect(for: end), to: hostView)
+            guard rect.intersects(hostView.bounds) else { return }
+            presentedSelection = TextSelectionMenuSelection(
+                range: CrossBlockSelectionRange(
+                    start: DocumentTextLocation(blockId: caret.blockId, offset: caret.offset),
+                    end: DocumentTextLocation(blockId: caret.blockId, offset: caret.offset)
+                ),
+                nativeBlockId: caret.blockId
+            )
+            menuPresenter?.present(.emptyCaret, at: rect)
+        }
+
+        private func scheduleEmptyCaretMenu(for caret: EmptyCaretMenuTrigger.Caret) {
+            pendingCaretMenu?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.presentEmptyCaretMenu(expecting: caret) }
+            pendingCaretMenu = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay, execute: work)
+        }
+
+        private func blockOffset(at point: CGPoint, in hostView: HostView) -> EmptyCaretMenuTrigger.Caret? {
+            guard let location = resolveLocation(at: point, in: hostView),
+                  let textView = BlockTextViewRegistry.shared.textView(for: location.blockId),
+                  textView.convert(textView.bounds, to: hostView).contains(point) else { return nil }
+            return EmptyCaretMenuTrigger.Caret(blockId: location.blockId, offset: location.offset)
+        }
+
+        private func presentCaretMenuAfterLongPress(at point: CGPoint, in hostView: HostView) {
+            guard EmptyCaretMenuTrigger.shouldPresentAfterLongPress(
+                didDrag: false,
+                hasRangeSelection: parent.tracker.range(order: parent.blockOrder).map { !$0.isCollapsed } ?? false
+            ), let target = blockOffset(at: point, in: hostView) else { return }
+            if focusedCaret() != target {
+                parent.onCaretRequested(target.blockId, target.offset)
+            }
+            scheduleEmptyCaretMenu(for: target)
+        }
+
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            // A held press is also a tap to UIKit; the long-press path owns it.
+            guard recognizer.state == .ended, !longPressRecognizedInTouch else { return }
+            let before = caretBeforeTouch
+            let wasVisible = menuVisibleBeforeTouch
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                let after = focusedCaret()
+                guard EmptyCaretMenuTrigger.shouldPresentAfterTap(before: before, after: after, menuWasVisible: wasVisible),
+                      let after else { return }
+                presentEmptyCaretMenu(expecting: after)
+            }
+            pendingTapMenu?.cancel()
+            pendingTapMenu = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay, execute: work)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer === tapRecognizer {
+                longPressRecognizedInTouch = false
+                caretBeforeTouch = focusedCaret()
+                menuVisibleBeforeTouch = parent.tracker.isMenuVisible
+            }
+            return true
+        }
+
         private func nativeSelectionDidChange() {
             pendingNativeMenu?.cancel()
             guard currentMenuSelection() != nil else {
@@ -234,7 +326,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             if item == .selectAll { parent.onSelectionBegan() }
             parent.onMenuItem(item, selection)
             presentedSelection = nil
-            if item == .selectAll {
+            if item == .selectAll || item == .select {
                 DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay) { [weak self] in
                     self?.presentMenuIfSelectionNonEmpty()
                 }
@@ -242,7 +334,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         }
 
         func attachRecognizerIfNeeded() {
-            guard let hostView, let recognizer else { return }
+            guard let hostView, let recognizer, let tapRecognizer else { return }
             guard hostView.window != nil else {
                 detachRecognizer()
                 return
@@ -251,12 +343,16 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                   scrollView !== attachedScrollView else { return }
             detachRecognizer()
             scrollView.addGestureRecognizer(recognizer)
+            scrollView.addGestureRecognizer(tapRecognizer)
             attachedScrollView = scrollView
         }
 
         func detachRecognizer() {
             if let recognizer {
                 attachedScrollView?.removeGestureRecognizer(recognizer)
+            }
+            if let tapRecognizer {
+                attachedScrollView?.removeGestureRecognizer(tapRecognizer)
             }
             attachedScrollView = nil
         }
@@ -274,6 +370,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
             switch recognizer.state {
             case .began:
+                longPressRecognizedInTouch = true
                 pressDownPoint = point
                 hasStartedDragging = false
 
@@ -301,6 +398,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 if hasStartedDragging {
                     parent.tracker.endSelection()
                     presentMenuIfSelectionNonEmpty()
+                } else if recognizer.state == .ended {
+                    presentCaretMenuAfterLongPress(at: pressDownPoint ?? point, in: hostView)
                 }
                 pressDownPoint = nil
                 hasStartedDragging = false

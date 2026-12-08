@@ -32,7 +32,10 @@ extension DetailViewModel {
                 Self.nativeRange(of: selection)
             }
         case .select:
-            break
+            guard let blockId = selection.nativeBlockId,
+                  let text = textContents[blockId]?.plainText,
+                  let word = TextWordRange.word(at: range.start.offset, in: text) else { return }
+            requestInlineSelection(blockId: blockId, range: word)
         }
     }
 
