@@ -121,35 +121,94 @@ struct IndentableTextViewTests {
 /// `focusedBlockId`, not off any particular block's view).
 @MainActor
 struct AccessoryToolbarCoordinatorTests {
-    @Test("configure(...) shows exactly the indent, outdent, and dismiss buttons when onIndent is non-nil — no undo/redo")
-    func configureShowsThreeButtonsForListKind() {
+    @Test("List block: bold, italic, code, separator, outdent, indent, then dismiss")
+    func configureOrdersItemsForListKind() {
         let coordinator = AccessoryToolbarCoordinator.shared
 
         coordinator.configure(canIndent: true, canOutdent: true, onIndent: {}, onOutdent: {}, onDismissKeyboard: {})
 
-        let items = coordinator.toolbar.items ?? []
-        // Indent, outdent, a flexible space, and dismiss — 3 actionable
-        // buttons total, matching `KeyboardToolbar_States` state B/C
-        // (indent/outdent/dismiss only, no undo/redo).
-        let customViews = items.compactMap { $0.customView }
-        #expect(customViews.count == 3)
-        #expect(customViews.contains(where: { $0 === coordinator.indentButton }))
-        #expect(customViews.contains(where: { $0 === coordinator.outdentButton }))
-        #expect(customViews.contains(where: { $0 === coordinator.dismissButton }))
+        let views = coordinator.toolbar.orderedViews
+        #expect(views.count == 7)
+        #expect(views[0] === coordinator.boldButton)
+        #expect(views[1] === coordinator.italicButton)
+        #expect(views[2] === coordinator.codeButton)
+        #expect(views[3] === coordinator.toolbar.separator)
+        #expect(views[4] === coordinator.outdentButton)
+        #expect(views[5] === coordinator.indentButton)
+        #expect(views[6] === coordinator.dismissButton)
     }
 
-    @Test("configure(...) shows only the dismiss button when onIndent is nil — a non-list block")
-    func configureShowsOnlyDismissButtonForNonListKind() {
+    @Test("Non-list block: bold, italic, code, then dismiss — no separator or indent buttons")
+    func configureOrdersItemsForNonListKind() {
         let coordinator = AccessoryToolbarCoordinator.shared
 
         coordinator.configure(canIndent: false, canOutdent: false, onIndent: nil, onOutdent: nil, onDismissKeyboard: {})
 
-        let items = coordinator.toolbar.items ?? []
-        let customViews = items.compactMap { $0.customView }
-        #expect(customViews.count == 1)
-        #expect(customViews.contains(where: { $0 === coordinator.dismissButton }))
-        #expect(!customViews.contains(where: { $0 === coordinator.indentButton }))
-        #expect(!customViews.contains(where: { $0 === coordinator.outdentButton }))
+        let views = coordinator.toolbar.orderedViews
+        #expect(views.count == 4)
+        #expect(views[0] === coordinator.boldButton)
+        #expect(views[1] === coordinator.italicButton)
+        #expect(views[2] === coordinator.codeButton)
+        #expect(views[3] === coordinator.dismissButton)
+    }
+
+    @Test("Every toolbar button has a 44pt touch area and an accessibility label; separator is 1x24")
+    func buttonSizesAndLabels() {
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(canIndent: true, canOutdent: true, onIndent: {}, onOutdent: {}, onDismissKeyboard: {})
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 56))
+        host.addSubview(coordinator.accessoryView)
+        coordinator.accessoryView.frame = host.bounds
+        host.layoutIfNeeded()
+
+        let buttons = [
+            coordinator.boldButton, coordinator.italicButton, coordinator.codeButton,
+            coordinator.outdentButton, coordinator.indentButton, coordinator.dismissButton
+        ]
+        for button in buttons {
+            #expect(button.bounds.size == CGSize(width: 44, height: 44))
+            #expect(button.accessibilityLabel?.isEmpty == false)
+        }
+        #expect(coordinator.boldButton.accessibilityLabel == "굵게")
+        #expect(coordinator.italicButton.accessibilityLabel == "기울임")
+        #expect(coordinator.codeButton.accessibilityLabel == "코드")
+        #expect(coordinator.toolbar.separator.bounds.size == CGSize(width: 1, height: 24))
+        // Figma: visual backgrounds at x = 8, 46, 84 (44pt frames start 6pt earlier).
+        #expect(coordinator.boldButton.convert(CGPoint.zero, to: coordinator.toolbar).x == 2)
+        #expect(coordinator.italicButton.convert(CGPoint.zero, to: coordinator.toolbar).x == 40)
+        #expect(coordinator.codeButton.convert(CGPoint.zero, to: coordinator.toolbar).x == 78)
+        #expect(coordinator.dismissButton.convert(CGPoint(x: 44, y: 0), to: coordinator.toolbar).x == 390 - 2)
+        #expect(coordinator.toolbar.bounds.height == 48)
+    }
+
+    @Test("A tap in the 6pt overlap goes to the nearer button")
+    func overlapHitTestSplitsEvenly() {
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(canIndent: false, canOutdent: false, onIndent: nil, onOutdent: nil, onDismissKeyboard: {})
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 56))
+        host.addSubview(coordinator.accessoryView)
+        coordinator.accessoryView.frame = host.bounds
+        host.layoutIfNeeded()
+
+        // Bold spans x 2...46, italic 40...84; overlap midpoint is 43.
+        #expect(coordinator.toolbar.hitTest(CGPoint(x: 42.5, y: 24), with: nil) === coordinator.boldButton)
+        #expect(coordinator.toolbar.hitTest(CGPoint(x: 43.5, y: 24), with: nil) === coordinator.italicButton)
+    }
+
+    @Test("Format buttons report their kind through onFormat")
+    func formatButtonsCallOnFormat() {
+        var kinds: [InlineFormatKind] = []
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(
+            canIndent: false, canOutdent: false, onIndent: nil, onOutdent: nil,
+            onFormat: { kinds.append($0) }, onDismissKeyboard: {}
+        )
+
+        coordinator.boldButton.sendActions(for: .touchUpInside)
+        coordinator.italicButton.sendActions(for: .touchUpInside)
+        coordinator.codeButton.sendActions(for: .touchUpInside)
+
+        #expect(kinds == [.bold, .italic, .inlineCode])
     }
 
     @Test("configure(...) leaves the indent button enabled at full opacity when canIndent is true")

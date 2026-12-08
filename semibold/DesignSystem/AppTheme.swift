@@ -23,6 +23,7 @@ enum AppTheme {
             static let primary   = Color(hex: "#FFFFFF")
             static let secondary = Color(hex: "#8E8E93")
             static let tertiary  = Color(hex: "#636366")
+            static let strong    = Color(hex: "#E3E3E3")
         }
 
         /// Separators and borders.
@@ -55,6 +56,7 @@ enum AppTheme {
     /// Corner radius scale.
     enum Radius {
         static let sm: CGFloat = 4
+        static let toolbarButton: CGFloat = 7
         static let md: CGFloat = 8
         static let lg: CGFloat = 12
         static let xl: CGFloat = 16
