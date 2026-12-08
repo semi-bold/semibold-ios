@@ -7,7 +7,16 @@ import Foundation
 /// deliberately not implemented — typing `# ` already does that.
 extension DetailViewModel {
     enum FormatShortcut: Equatable {
-        case bold, italic, link
+        case bold, italic, inlineCode, link
+
+        /// The shortcut equivalent of a keyboard-toolbar format button.
+        init(_ kind: InlineFormatKind) {
+            switch kind {
+            case .bold: self = .bold
+            case .italic: self = .italic
+            case .inlineCode: self = .inlineCode
+            }
+        }
     }
 
     /// Routes a format shortcut. `selectedRange` is queried on demand for the
@@ -24,6 +33,7 @@ extension DetailViewModel {
             switch shortcut {
             case .bold: applyInlineFormat(.bold, across: range, tracker: tracker)
             case .italic: applyInlineFormat(.italic, across: range, tracker: tracker)
+            case .inlineCode: applyInlineFormat(.inlineCode, across: range, tracker: tracker)
             case .link: break
             }
             return
@@ -32,6 +42,7 @@ extension DetailViewModel {
         switch shortcut {
         case .bold: toggleInlineFormat(.bold, onBlock: blockId, range: range)
         case .italic: toggleInlineFormat(.italic, onBlock: blockId, range: range)
+        case .inlineCode: toggleInlineFormat(.inlineCode, onBlock: blockId, range: range)
         case .link: toggleLink(onBlock: blockId, range: range)
         }
     }

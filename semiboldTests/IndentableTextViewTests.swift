@@ -195,6 +195,30 @@ struct AccessoryToolbarCoordinatorTests {
         #expect(coordinator.toolbar.hitTest(CGPoint(x: 43.5, y: 24), with: nil) === coordinator.italicButton)
     }
 
+    @Test("Toolbar button glyphs are laid out in front of the background plate")
+    func glyphsAreAbovePlate() {
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(canIndent: true, canOutdent: true, onIndent: {}, onOutdent: {}, onFormat: { _ in }, onDismissKeyboard: {})
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 48))
+        host.addSubview(coordinator.accessoryView)
+        coordinator.accessoryView.frame = host.bounds
+        host.layoutIfNeeded()
+
+        let symbolButtons = [coordinator.boldButton, coordinator.italicButton, coordinator.codeButton,
+                             coordinator.outdentButton, coordinator.indentButton]
+        for button in symbolButtons {
+            button.layoutIfNeeded()
+            let size = button.imageView?.bounds.size ?? .zero
+            #expect(size.width <= AccessoryToolbarCoordinator.iconBoxSize && size.height <= AccessoryToolbarCoordinator.iconBoxSize,
+                    "glyph \(size) exceeds 20x20 box")
+            let imageView = try? #require(button.imageView)
+            #expect(imageView?.image != nil)
+            #expect(imageView?.isHidden == false)
+            #expect((imageView?.bounds.width ?? 0) > 0)
+            #expect(button.plateIsBehindImage)
+        }
+    }
+
     @Test("Format buttons report their kind through onFormat")
     func formatButtonsCallOnFormat() {
         var kinds: [InlineFormatKind] = []

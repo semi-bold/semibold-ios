@@ -529,6 +529,7 @@ struct DetailScreen: View {
             canOutdent: nestingInfo?.canOutdent ?? false,
             onIndent: nestingInfo != nil ? { viewModel.indentBlock(blockId) } : nil,
             onOutdent: nestingInfo != nil ? { viewModel.outdentBlock(blockId) } : nil,
+            onFormat: { applyFormatShortcut(.init($0)) },
             onDismissKeyboard: {
                 viewModel.dismissKeyboard(forBlockId: blockId)
                 // 키보드 툴바는 별도 윈도우라 CancelCatcher가 탭을 감지하지 못한다.

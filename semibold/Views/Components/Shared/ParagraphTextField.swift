@@ -431,6 +431,7 @@ final class AccessoryToolbarCoordinator: NSObject {
     static let separatorWidth: CGFloat = hairline
     static let separatorHeight: CGFloat = AppTheme.Spacing.lg
     static let iconPointSize: CGFloat = 20
+    static let iconBoxSize: CGFloat = 20
 
     lazy var accessoryView: UIView = {
         let container = UIView(frame: CGRect(
@@ -480,7 +481,18 @@ final class AccessoryToolbarCoordinator: NSObject {
 
     private func makeButton(systemName: String, label: String, action: Selector) -> AccessoryToolbarButton {
         let config = UIImage.SymbolConfiguration(pointSize: Self.iconPointSize)
-        return makeButton(image: UIImage(systemName: systemName, withConfiguration: config), label: label, action: action)
+        let symbol = UIImage(systemName: systemName, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
+        return makeButton(image: symbol.map(Self.fittedToIconBox), label: label, action: action)
+    }
+
+    /// Scales a symbol down so it fits the Figma 20x20 icon box.
+    static func fittedToIconBox(_ image: UIImage) -> UIImage {
+        let box = iconBoxSize
+        let scale = min(1, box / image.size.width, box / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }.withRenderingMode(.alwaysTemplate)
     }
 
     private func makeButton(
@@ -580,6 +592,18 @@ final class AccessoryToolbarButton: UIButton {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// UIButton adds/reorders its image view lazily, which can put it behind the plate.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        sendSubviewToBack(backgroundPlate)
+    }
+
+    var plateIsBehindImage: Bool {
+        guard let imageView, let plateIndex = subviews.firstIndex(of: backgroundPlate),
+              let imageIndex = subviews.firstIndex(of: imageView) else { return false }
+        return plateIndex < imageIndex
+    }
 }
 
 /// Bar from `KeyboardToolbar_States`: left-aligned button group, dismiss
