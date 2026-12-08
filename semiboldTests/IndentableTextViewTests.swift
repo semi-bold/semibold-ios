@@ -379,4 +379,90 @@ struct AccessoryToolbarCoordinatorTests {
         #expect(coordinator.outdentButton.isEnabled == true)
         #expect(coordinator.indentButton.isEnabled == false)
     }
+
+    private func mountToolbar(_ coordinator: AccessoryToolbarCoordinator) -> UIView {
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 56))
+        host.addSubview(coordinator.accessoryView)
+        coordinator.accessoryView.frame = host.bounds
+        host.layoutIfNeeded()
+        return host
+    }
+
+    @Test("Moving from a list block to a paragraph drops outdent/indent and their callbacks")
+    func switchingToNonListRemovesIndentButtonsAndCallbacks() {
+        var indentCount = 0
+        var outdentCount = 0
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(
+            canIndent: true, canOutdent: true,
+            onIndent: { indentCount += 1 }, onOutdent: { outdentCount += 1 }, onDismissKeyboard: {}
+        )
+        // Buttons stay enabled so only the nil-reset of the callbacks can keep them silent.
+        coordinator.configure(canIndent: true, canOutdent: true, onIndent: nil, onOutdent: nil, onDismissKeyboard: {})
+
+        let views = coordinator.toolbar.orderedViews
+        #expect(coordinator.indentButton.isEnabled && coordinator.outdentButton.isEnabled)
+        #expect(!views.contains(coordinator.outdentButton))
+        #expect(!views.contains(coordinator.indentButton))
+        #expect(!views.contains(coordinator.toolbar.separator))
+        coordinator.indentButton.sendActions(for: .touchUpInside)
+        coordinator.outdentButton.sendActions(for: .touchUpInside)
+        #expect(indentCount == 0)
+        #expect(outdentCount == 0)
+    }
+
+    @Test("Moving from a paragraph back to a list block restores the buttons and their states")
+    func switchingBackToListRestoresButtons() {
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(canIndent: false, canOutdent: false, onIndent: nil, onOutdent: nil, onDismissKeyboard: {})
+        coordinator.configure(canIndent: true, canOutdent: false, onIndent: {}, onOutdent: {}, onDismissKeyboard: {})
+
+        #expect(coordinator.toolbar.orderedViews.count == 7)
+        #expect(coordinator.indentButton.isEnabled)
+        #expect(!coordinator.outdentButton.isEnabled)
+        #expect(abs(coordinator.outdentButton.alpha - 0.35) < 0.001)
+    }
+
+    @Test("Dismiss is shown for both list and non-list blocks, and never dimmed")
+    func dismissAlwaysShownAndEnabled() {
+        let coordinator = AccessoryToolbarCoordinator.shared
+        for isList in [true, false] {
+            coordinator.configure(
+                canIndent: false, canOutdent: false,
+                onIndent: isList ? {} : nil, onOutdent: isList ? {} : nil, onDismissKeyboard: {}
+            )
+            #expect(coordinator.toolbar.orderedViews.last === coordinator.dismissButton)
+            #expect(coordinator.dismissButton.isEnabled)
+            #expect(coordinator.dismissButton.alpha == 1.0)
+        }
+    }
+
+    @Test("A tap on a disabled outdent button's area, including the overlap with indent, never fires indent or outdent")
+    func disabledButtonSwallowsOverlapTap() {
+        var indentCount = 0
+        var outdentCount = 0
+        let coordinator = AccessoryToolbarCoordinator.shared
+        coordinator.configure(
+            canIndent: true, canOutdent: false,
+            onIndent: { indentCount += 1 }, onOutdent: { outdentCount += 1 }, onDismissKeyboard: {}
+        )
+        let host = mountToolbar(coordinator)
+        defer { withExtendedLifetime(host) {} }
+
+        let outdentFrame = coordinator.outdentButton.convert(coordinator.outdentButton.bounds, to: coordinator.toolbar)
+        let indentFrame = coordinator.indentButton.convert(coordinator.indentButton.bounds, to: coordinator.toolbar)
+        let overlapMidX = (indentFrame.minX + outdentFrame.maxX) / 2
+        let y = outdentFrame.midY
+        // Nearer to outdent (disabled): must hit it, not fall through to indent.
+        let disabledHit = coordinator.toolbar.hitTest(CGPoint(x: overlapMidX - 0.5, y: y), with: nil)
+        #expect(disabledHit === coordinator.outdentButton)
+        (disabledHit as? UIControl)?.sendActions(for: .touchUpInside)
+        #expect(indentCount == 0)
+        #expect(outdentCount == 0)
+        // Nearer to indent (enabled): reaches indent.
+        let enabledHit = coordinator.toolbar.hitTest(CGPoint(x: overlapMidX + 0.5, y: y), with: nil)
+        #expect(enabledHit === coordinator.indentButton)
+        (enabledHit as? UIControl)?.sendActions(for: .touchUpInside)
+        #expect(indentCount == 1)
+    }
 }
