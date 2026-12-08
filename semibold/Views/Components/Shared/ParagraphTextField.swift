@@ -317,7 +317,22 @@ final class IndentableTextView: UITextView {
 
     /// Broadcasts via notification instead of the delegate so SwiftUI never observes selection changes.
     override var selectedTextRange: UITextRange? {
-        didSet { NotificationCenter.default.post(name: .blockTextSelectionDidChange, object: self) }
+        didSet {
+            let range = selectedRange
+            guard range != lastBroadcastSelection else { return }
+            lastBroadcastSelection = range
+            NotificationCenter.default.post(name: .blockTextSelectionDidChange, object: self)
+        }
+    }
+
+    private var lastBroadcastSelection: NSRange?
+
+    override var text: String! {
+        didSet { lastBroadcastSelection = nil }
+    }
+
+    override var attributedText: NSAttributedString! {
+        didSet { lastBroadcastSelection = nil }
     }
 
     override func copy(_ sender: Any?) {

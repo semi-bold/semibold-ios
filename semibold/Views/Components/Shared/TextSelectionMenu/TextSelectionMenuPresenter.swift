@@ -3,6 +3,7 @@ import UIKit
 @MainActor
 final class TextSelectionMenuPresenter: NSObject, @preconcurrency UIEditMenuInteractionDelegate {
     var onSelect: (TextSelectionMenuItem) -> Void = { _ in }
+    var onVisibilityChange: (Bool) -> Void = { _ in }
 
     private var interaction: UIEditMenuInteraction?
     private var items: [TextSelectionMenuItem] = []
@@ -34,6 +35,22 @@ final class TextSelectionMenuPresenter: NSObject, @preconcurrency UIEditMenuInte
         UIMenu(children: items.map { item in
             UIAction(title: item.title, image: item.symbolName.flatMap { UIImage(systemName: $0) }) { [weak self] _ in self?.onSelect(item) }
         })
+    }
+
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction,
+        willPresentMenuFor configuration: UIEditMenuConfiguration,
+        animator: any UIEditMenuInteractionAnimating
+    ) {
+        onVisibilityChange(true)
+    }
+
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction,
+        willDismissMenuFor configuration: UIEditMenuConfiguration,
+        animator: any UIEditMenuInteractionAnimating
+    ) {
+        onVisibilityChange(false)
     }
 
     func editMenuInteraction(

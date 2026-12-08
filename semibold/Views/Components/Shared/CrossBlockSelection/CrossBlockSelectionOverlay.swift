@@ -121,6 +121,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         private var menuPresenter: TextSelectionMenuPresenter?
         private var selectionObserver: NSObjectProtocol?
+        private var presentedSelection: TextSelectionMenuSelection?
+        private var textEditObserver: NSObjectProtocol?
         private var pendingNativeMenu: DispatchWorkItem?
         private var ignoreNativeSelectionUntil = Date.distantPast
 
@@ -133,11 +135,32 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         func installMenu(on hostView: HostView) {
             let presenter = TextSelectionMenuPresenter(host: hostView)
             presenter.onSelect = { [weak self] item in self?.perform(item) }
+            presenter.onVisibilityChange = { [weak self] visible in self?.menuVisibilityChanged(visible) }
             menuPresenter = presenter
             selectionObserver = NotificationCenter.default.addObserver(
                 forName: .blockTextSelectionDidChange, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.nativeSelectionDidChange() }
+            }
+            textEditObserver = NotificationCenter.default.addObserver(
+                forName: UITextView.textDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] note in
+                guard let textView = note.object as? UITextView, BlockTextViewRegistry.shared.contains(textView) else { return }
+                MainActor.assumeIsolated {
+                    self?.pendingNativeMenu?.cancel()
+                    self?.menuPresenter?.dismiss()
+                }
+            }
+        }
+
+        // Dismissal fires before the same tap reaches the window-level cancel recognizer, so clear late.
+        private func menuVisibilityChanged(_ visible: Bool) {
+            if visible {
+                parent.tracker.isMenuVisible = true
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay) { [weak self] in
+                    self?.parent.tracker.isMenuVisible = false
+                }
             }
         }
 
@@ -145,6 +168,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             pendingNativeMenu?.cancel()
             if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
             selectionObserver = nil
+            if let textEditObserver { NotificationCenter.default.removeObserver(textEditObserver) }
+            textEditObserver = nil
             menuPresenter?.dismiss()
             menuPresenter = nil
         }
@@ -163,6 +188,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         private func presentMenuIfSelectionNonEmpty() {
             guard let hostView, let selection = currentMenuSelection() else {
+                presentedSelection = nil
                 menuPresenter?.dismiss()
                 return
             }
@@ -175,32 +201,33 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             ).flatMap(\.rects)
             let union = rects.dropFirst().reduce(rects.first ?? .null) { $0.union($1) }
             let visible = union.intersection(hostView.bounds)
-            let anchor = visible.isNull ? CGRect(x: hostView.bounds.midX, y: hostView.bounds.midY, width: 0, height: 0) : visible
-            menuPresenter?.present(.selection, at: anchor)
+            guard !visible.isNull else {
+                menuPresenter?.dismiss()
+                return
+            }
+            presentedSelection = selection
+            menuPresenter?.present(.selection, at: visible)
         }
 
         private func nativeSelectionDidChange() {
             pendingNativeMenu?.cancel()
-            guard Date() >= ignoreNativeSelectionUntil else { return }
-            guard parent.tracker.range(order: parent.blockOrder).map({ !$0.isCollapsed }) != true else { return }
             guard currentMenuSelection() != nil else {
                 menuPresenter?.dismiss()
                 return
             }
+            guard Date() >= ignoreNativeSelectionUntil else { return }
+            guard parent.tracker.range(order: parent.blockOrder).map({ !$0.isCollapsed }) != true else { return }
             let work = DispatchWorkItem { [weak self] in self?.presentMenuIfSelectionNonEmpty() }
             pendingNativeMenu = work
             DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay, execute: work)
         }
 
         private func perform(_ item: TextSelectionMenuItem) {
-            guard let selection = currentMenuSelection() else { return }
+            guard let selection = currentMenuSelection() ?? presentedSelection else { return }
             ignoreNativeSelectionUntil = Date().addingTimeInterval(AppTheme.Timing.nativeSelectionMenuDelay * 2)
             if item == .selectAll { parent.onSelectionBegan() }
             parent.onMenuItem(item, selection)
-            if item == .cut, let blockId = selection.nativeBlockId {
-                BlockTextViewRegistry.shared.textView(for: blockId)?.selectedRange =
-                    NSRange(location: selection.range.start.offset, length: 0)
-            }
+            presentedSelection = nil
             if item == .selectAll {
                 DispatchQueue.main.async { [weak self] in self?.presentMenuIfSelectionNonEmpty() }
             }

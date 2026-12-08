@@ -15,6 +15,9 @@ extension DetailViewModel {
         case .cut:
             runClipboardAction { try cutSelectionToClipboard(range: range, pasteboard: pasteboard) }
             tracker.cancel()
+            if let blockId = selection.nativeBlockId {
+                requestInlineSelection(blockId: blockId, range: NSRange(location: range.start.offset, length: 0))
+            }
         case .paste:
             paste(after: range.end, pasteboard: pasteboard)
             tracker.cancel()

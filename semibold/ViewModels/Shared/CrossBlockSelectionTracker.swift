@@ -9,6 +9,9 @@ final class CrossBlockSelectionTracker {
 
     private(set) var isDragging = false
 
+    /// True while the selection menu is up, so taps on the menu don't cancel the selection it acts on.
+    @ObservationIgnored var isMenuVisible = false
+
     var isActive: Bool { anchor != nil }
 
     func beginSelection(at location: DocumentTextLocation) {
