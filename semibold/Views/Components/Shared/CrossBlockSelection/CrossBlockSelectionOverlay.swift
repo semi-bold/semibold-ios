@@ -121,6 +121,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         private var menuPresenter: TextSelectionMenuPresenter?
         private var selectionObserver: NSObjectProtocol?
+        private var menuVisibilityGeneration = 0
         private var presentedSelection: TextSelectionMenuSelection?
         private var textEditObserver: NSObjectProtocol?
         private var pendingNativeMenu: DispatchWorkItem?
@@ -155,11 +156,16 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         // Dismissal fires before the same tap reaches the window-level cancel recognizer, so clear late.
         private func menuVisibilityChanged(_ visible: Bool) {
+            let delay = AppTheme.Timing.nativeSelectionMenuDelay
+            parent.tracker.menuTapGraceUntil = Date().addingTimeInterval(delay * 2)
+            menuVisibilityGeneration += 1
             if visible {
                 parent.tracker.isMenuVisible = true
             } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay) { [weak self] in
-                    self?.parent.tracker.isMenuVisible = false
+                let generation = menuVisibilityGeneration
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, generation == menuVisibilityGeneration else { return }
+                    parent.tracker.isMenuVisible = false
                 }
             }
         }
@@ -229,7 +235,9 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             parent.onMenuItem(item, selection)
             presentedSelection = nil
             if item == .selectAll {
-                DispatchQueue.main.async { [weak self] in self?.presentMenuIfSelectionNonEmpty() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay) { [weak self] in
+                    self?.presentMenuIfSelectionNonEmpty()
+                }
             }
         }
 

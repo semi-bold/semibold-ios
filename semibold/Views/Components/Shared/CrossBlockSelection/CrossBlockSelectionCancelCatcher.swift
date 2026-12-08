@@ -82,7 +82,7 @@ struct CrossBlockSelectionCancelCatcher: UIViewRepresentable {
         }
 
         @objc func handleTap() {
-            guard tracker.isActive, !tracker.isDragging, !tracker.isMenuVisible else { return }
+            guard tracker.isActive, !tracker.isDragging, !tracker.ignoresCancelTaps else { return }
             tracker.cancel()
         }
     }

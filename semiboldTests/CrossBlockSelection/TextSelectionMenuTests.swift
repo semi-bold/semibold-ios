@@ -51,3 +51,17 @@ struct TextSelectionMenuTests {
         #expect(resolved?.nativeBlockId == "b")
     }
 }
+
+@MainActor
+struct MenuTapGraceTests {
+    @Test("cancel taps are ignored while the menu is up or just changed visibility")
+    func ignoresCancelTapsDuringMenuPaging() {
+        let tracker = CrossBlockSelectionTracker()
+        #expect(!tracker.ignoresCancelTaps)
+        tracker.menuTapGraceUntil = Date().addingTimeInterval(1)
+        #expect(tracker.ignoresCancelTaps)
+        tracker.menuTapGraceUntil = .distantPast
+        tracker.isMenuVisible = true
+        #expect(tracker.ignoresCancelTaps)
+    }
+}

@@ -433,4 +433,44 @@ struct TextSelectionMenuClipboardTests {
         coordinator.handleTap()
         #expect(!tracker.isActive)
     }
+
+    @Test("select all from a native in-block selection becomes a drag range over the whole document")
+    func selectAllFromNative() throws {
+        let fixture = try makeFixture()
+        let tracker = CrossBlockSelectionTracker()
+        fixture.viewModel.performSelectionMenuItem(
+            .selectAll, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: tracker
+        )
+        let order = BlockOrder(blockIds: fixture.viewModel.items.map(\.id))
+        let range = try #require(tracker.range(order: order))
+        #expect(range.start == DocumentTextLocation(blockId: fixture.paragraph.id, offset: 0))
+        #expect(range.end == DocumentTextLocation(blockId: fixture.bulletTwo.id, offset: 8))
+    }
+
+    @Test("select all from a drag selection replaces the old range with the whole document")
+    func selectAllFromDrag() throws {
+        let fixture = try makeFixture()
+        let (selection, tracker) = dragSelection(fixture)
+        fixture.viewModel.performSelectionMenuItem(.selectAll, selection: selection, tracker: tracker)
+        let order = BlockOrder(blockIds: fixture.viewModel.items.map(\.id))
+        let range = try #require(tracker.range(order: order))
+        #expect(range.start == DocumentTextLocation(blockId: fixture.paragraph.id, offset: 0))
+        #expect(range.end == DocumentTextLocation(blockId: fixture.bulletTwo.id, offset: 8))
+    }
+
+    @Test("copy after select all copies every block")
+    func copyAfterSelectAll() throws {
+        let fixture = try makeFixture()
+        let board = try pasteboard("TextSelectionMenuClipboardTests.copyAfterSelectAll")
+        defer { UIPasteboard.remove(withName: .init("TextSelectionMenuClipboardTests.copyAfterSelectAll")) }
+        let tracker = CrossBlockSelectionTracker()
+        fixture.viewModel.performSelectionMenuItem(
+            .selectAll, selection: nativeSelection(fixture.paragraph.id, 6, 5), tracker: tracker
+        )
+        let order = BlockOrder(blockIds: fixture.viewModel.items.map(\.id))
+        let full = TextSelectionMenuSelection(range: try #require(tracker.range(order: order)), nativeBlockId: nil)
+        fixture.viewModel.performSelectionMenuItem(.copy, selection: full, tracker: tracker, pasteboard: board)
+        let text = try #require(board.string)
+        #expect(text.contains("Hello world") && text.contains("item two"))
+    }
 }
