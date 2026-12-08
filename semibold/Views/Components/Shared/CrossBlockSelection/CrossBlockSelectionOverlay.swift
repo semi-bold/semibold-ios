@@ -272,7 +272,6 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         private func presentCaretMenuAfterLongPress(at point: CGPoint, in hostView: HostView) {
             guard EmptyCaretMenuTrigger.shouldPresentAfterLongPress(
-                didDrag: false,
                 hasRangeSelection: parent.tracker.range(order: parent.blockOrder).map { !$0.isCollapsed } ?? false
             ), let target = blockOffset(at: point, in: hostView) else { return }
             if focusedCaret() != target {

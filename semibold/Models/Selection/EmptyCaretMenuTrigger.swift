@@ -6,9 +6,9 @@ enum EmptyCaretMenuTrigger {
         let offset: Int
     }
 
-    /// A long-press that never turned into a drag selection.
-    static func shouldPresentAfterLongPress(didDrag: Bool, hasRangeSelection: Bool) -> Bool {
-        !didDrag && !hasRangeSelection
+    /// A long-press that left no range selection.
+    static func shouldPresentAfterLongPress(hasRangeSelection: Bool) -> Bool {
+        !hasRangeSelection
     }
 
     /// A tap that landed where the caret already was.

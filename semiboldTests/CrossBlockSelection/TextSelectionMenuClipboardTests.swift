@@ -15,7 +15,7 @@ struct TextSelectionMenuClipboardTests {
         let group: ListGroup
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(paragraphText: String = "Hello world") throws -> Fixture {
         let store = try CoreDataTestStore()
         let documentItems = DocumentItemRepository(context: store.context)
         let textItems = TextItemRepository(context: store.context)
@@ -31,7 +31,7 @@ struct TextSelectionMenuClipboardTests {
             _ = try textItems.create(TextContent(itemId: item.id, textKind: kind, plainText: text))
             return item
         }
-        let paragraph = try make(nil, kind: TextItemKind.paragraph, text: "Hello world")
+        let paragraph = try make(nil, kind: TextItemKind.paragraph, text: paragraphText)
         let one = try make(paragraph.orderKey, group: group.id, kind: TextItemKind.bulletedListItem, text: "item one")
         let two = try make(one.orderKey, depth: 1, group: group.id, kind: TextItemKind.bulletedListItem, text: "item two")
 
@@ -99,6 +99,21 @@ struct TextSelectionMenuClipboardTests {
         fixture.viewModel.inlineSelectionHandled()
         fixture.viewModel.performSelectionMenuItem(.select, selection: nativeSelection("missing", 0, 0), tracker: tracker)
         #expect(fixture.viewModel.pendingInlineSelection == nil)
+    }
+
+    @Test("select at a caret in whitespace does nothing")
+    func selectWordInWhitespace() throws {
+        let spaced = try makeFixture(paragraphText: "Hello  world")
+        spaced.viewModel.performSelectionMenuItem(
+            .select, selection: nativeSelection(spaced.paragraph.id, 6, 0), tracker: CrossBlockSelectionTracker()
+        )
+        #expect(spaced.viewModel.pendingInlineSelection == nil)
+
+        let empty = try makeFixture(paragraphText: "")
+        empty.viewModel.performSelectionMenuItem(
+            .select, selection: nativeSelection(empty.paragraph.id, 0, 0), tracker: CrossBlockSelectionTracker()
+        )
+        #expect(empty.viewModel.pendingInlineSelection == nil)
     }
 
     @Test("native in-block cut removes only the word and requests a caret at the cut start")

@@ -6,11 +6,10 @@ import Testing
 struct EmptyCaretMenuTests {
     private typealias Caret = EmptyCaretMenuTrigger.Caret
 
-    @Test("a long-press without a drag shows the menu; a drag or an existing range does not")
+    @Test("a long-press shows the menu only when no range is selected")
     func longPressDecision() {
-        #expect(EmptyCaretMenuTrigger.shouldPresentAfterLongPress(didDrag: false, hasRangeSelection: false))
-        #expect(!EmptyCaretMenuTrigger.shouldPresentAfterLongPress(didDrag: true, hasRangeSelection: false))
-        #expect(!EmptyCaretMenuTrigger.shouldPresentAfterLongPress(didDrag: false, hasRangeSelection: true))
+        #expect(EmptyCaretMenuTrigger.shouldPresentAfterLongPress(hasRangeSelection: false))
+        #expect(!EmptyCaretMenuTrigger.shouldPresentAfterLongPress(hasRangeSelection: true))
     }
 
     @Test("a tap shows the menu only when the caret did not move")
@@ -34,5 +33,36 @@ struct EmptyCaretMenuTests {
         #expect(TextWordRange.word(at: 6, in: text) == nil)
         #expect(TextWordRange.word(at: 0, in: "") == nil)
         #expect(TextWordRange.word(at: 99, in: text) == nil)
+    }
+
+    @Test("Korean words split on the space")
+    func koreanWords() {
+        let text = "안녕 세계"
+        #expect(TextWordRange.word(at: 1, in: text) == NSRange(location: 0, length: 2))
+        #expect(TextWordRange.word(at: 2, in: text) == NSRange(location: 0, length: 2))
+        #expect(TextWordRange.word(at: 3, in: text) == NSRange(location: 3, length: 2))
+        #expect(TextWordRange.word(at: 5, in: text) == NSRange(location: 3, length: 2))
+    }
+
+    @Test("an emoji before the caret is not a word")
+    func emojiBeforeCaret() {
+        let text = "hi 😀 yo"
+        #expect(TextWordRange.word(at: 5, in: text) == nil)
+        #expect(TextWordRange.word(at: 2, in: text) == NSRange(location: 0, length: 2))
+    }
+
+    @Test("punctuation ends a word")
+    func punctuationBoundary() {
+        let text = "hello, world"
+        #expect(TextWordRange.word(at: 5, in: text) == NSRange(location: 0, length: 5))
+        #expect(TextWordRange.word(at: 6, in: text) == nil)
+        #expect(TextWordRange.word(at: 7, in: text) == NSRange(location: 7, length: 5))
+    }
+
+    @Test("an apostrophe stays inside the word")
+    func apostrophe() {
+        let text = "don't stop"
+        #expect(TextWordRange.word(at: 3, in: text) == NSRange(location: 0, length: 5))
+        #expect(TextWordRange.word(at: 5, in: text) == NSRange(location: 0, length: 5))
     }
 }

@@ -231,6 +231,16 @@ struct ParagraphTextField: UIViewRepresentable {
             self.parent = parent
         }
 
+        /// An empty menu suppresses the system menu; the app's own menu is shown by `TextSelectionMenuPresenter`.
+        /// Shortcuts (Cmd+C/X/V/A) bypass the menu and still reach `copy`/`cut`/`paste`.
+        func textView(
+            _ textView: UITextView,
+            editMenuForTextIn range: NSRange,
+            suggestedActions: [UIMenuElement]
+        ) -> UIMenu? {
+            UIMenu(children: [])
+        }
+
         func textView(
             _ textView: UITextView,
             shouldChangeTextIn range: NSRange,
