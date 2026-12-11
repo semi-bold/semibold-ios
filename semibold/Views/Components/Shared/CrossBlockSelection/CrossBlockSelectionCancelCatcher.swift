@@ -81,6 +81,10 @@ struct CrossBlockSelectionCancelCatcher: UIViewRepresentable {
             true
         }
 
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            !touch.isOnSelectionHandle
+        }
+
         @objc func handleTap() {
             guard tracker.isActive, !tracker.isDragging, !tracker.ignoresCancelTaps else { return }
             tracker.cancel()

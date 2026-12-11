@@ -39,6 +39,20 @@ final class CrossBlockSelectionTracker {
         current = backward ? range.start : range.end
     }
 
+    /// Keeps the opposite end of the range fixed and lets `extendSelection` move the grabbed one.
+    func beginHandleDrag(_ handle: SelectionHandle, order: BlockOrder) {
+        guard let range = range(order: order) else { return }
+        switch handle {
+        case .start:
+            anchor = range.end
+            current = range.start
+        case .end:
+            anchor = range.start
+            current = range.end
+        }
+        isDragging = true
+    }
+
     func endSelection() {
         isDragging = false
     }

@@ -52,6 +52,12 @@ enum AppTheme {
         static let xxxl: CGFloat = 48
     }
 
+    /// Selection handle sizing.
+    enum SelectionHandleMetrics {
+        static let dotDiameter: CGFloat = 14
+        static let touchTarget: CGFloat = 44
+    }
+
     /// Interaction timing.
     enum Timing {
         /// Pause after a native selection change before the menu appears, so

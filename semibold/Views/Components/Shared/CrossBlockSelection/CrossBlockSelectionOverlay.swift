@@ -26,6 +26,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         tap.delegate = context.coordinator
         context.coordinator.tapRecognizer = tap
         context.coordinator.installMenu(on: view)
+        context.coordinator.installHandleRecognizers(on: view)
+        context.coordinator.installNativeObserver()
         return view
     }
 
@@ -47,17 +49,18 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
     final class HostView: UIView {
         weak var coordinator: Coordinator?
         private var highlightViews: [UIView] = []
-        private let startHandle = SelectionHandleView()
-        private let endHandle = SelectionHandleView()
+        let startHandle = SelectionHandleView()
+        let endHandle = SelectionHandleView()
 
         /// Lives inside the scroll view so highlights and handles scroll with the text.
-        let contentLayer = PassthroughView()
+        let contentLayer = HandleHitTestingView()
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             addSubview(contentLayer)
             contentLayer.addSubview(startHandle)
             contentLayer.addSubview(endHandle)
+            contentLayer.handles = [startHandle, endHandle]
             startHandle.isHidden = true
             endHandle.isHidden = true
         }
@@ -135,7 +138,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         private var pendingCaretMenu: DispatchWorkItem?
         private var pendingTapMenu: DispatchWorkItem?
         private var longPressRecognizedInTouch = false
-        private weak var attachedScrollView: UIScrollView?
+        weak var attachedScrollView: UIScrollView?
         private var offsetObservation: NSKeyValueObservation?
         private var resumeMenuAfterScroll = false
         private var scrollSettleWork: DispatchWorkItem?
@@ -145,6 +148,15 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         private var pressDownPoint: CGPoint?
         private var hasStartedDragging = false
         private var holdIsCaretPositioning = false
+        private var handleDragActive = false
+        private var dragPoint: (() -> CGPoint?)?
+        private var nativeObserver: NativeHandleTouchObserver?
+        private var nativeDrag: NativeSelectionHandleDrag?
+        private var nativeInitialRange: NSRange?
+        private var nativeSelectionChanged = false
+        private var nativeDragSwitched = false
+        private var scrollWasEnabled = true
+        private var grabOffset = CGVector.zero
 
         let dragThreshold: CGFloat = 10
 
@@ -326,7 +338,10 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay, execute: work)
         }
 
+        var isDraggingSelection: Bool { hasStartedDragging || handleDragActive || nativeDragSwitched }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if touch.isOnSelectionHandle { return false }
             if gestureRecognizer === tapRecognizer {
                 longPressRecognizedInTouch = false
                 caretBeforeTouch = focusedCaret()
@@ -362,7 +377,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         }
 
         func attachRecognizerIfNeeded() {
-            guard let hostView, let recognizer, let tapRecognizer else { return }
+            guard let hostView, let recognizer, let tapRecognizer, let nativeObserver else { return }
             guard hostView.window != nil else {
                 detachRecognizer()
                 return
@@ -372,6 +387,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             detachRecognizer()
             scrollView.addGestureRecognizer(recognizer)
             scrollView.addGestureRecognizer(tapRecognizer)
+            scrollView.addGestureRecognizer(nativeObserver)
             attachedScrollView = scrollView
             hostView.moveContentLayer(to: scrollView)
             offsetObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
@@ -383,7 +399,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         private func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard let hostView else { return }
             if parent.tracker.isActive { refreshHighlights(in: hostView) }
-            if parent.tracker.isMenuVisible, !hasStartedDragging {
+            if parent.tracker.isMenuVisible, !isDraggingSelection {
                 resumeMenuAfterScroll = true
                 pendingNativeMenu?.cancel()
                 menuPresenter?.dismiss()
@@ -412,11 +428,15 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         }
 
         func detachRecognizer() {
+            abortDrag()
             if let recognizer {
                 attachedScrollView?.removeGestureRecognizer(recognizer)
             }
             if let tapRecognizer {
                 attachedScrollView?.removeGestureRecognizer(tapRecognizer)
+            }
+            if let nativeObserver {
+                attachedScrollView?.removeGestureRecognizer(nativeObserver)
             }
             offsetObservation = nil
             scrollSettleWork?.cancel()
@@ -456,6 +476,11 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                     }
                     parent.tracker.beginSelection(at: anchorLocation)
                     parent.onSelectionBegan()
+                    dragPoint = { [weak recognizer, weak hostView] in
+                        guard let recognizer, let hostView,
+                              recognizer.state == .began || recognizer.state == .changed else { return nil }
+                        return recognizer.location(in: hostView)
+                    }
                 }
                 guard let currentLocation = resolveLocation(at: point, in: hostView) else { return }
                 parent.tracker.extendSelection(to: currentLocation)
@@ -506,6 +531,181 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             return CrossBlockSelectionHitTester.location(forPoint: point, in: coordinateSpace, candidates: candidates)
         }
 
+
+        // MARK: - Dragging the selection handles
+
+        func installHandleRecognizers(on hostView: HostView) {
+            for handle in [hostView.startHandle, hostView.endHandle] {
+                let recognizer = HandleDragRecognizer(target: self, action: #selector(handleHandleDrag(_:)))
+                recognizer.cancelsTouchesInView = true
+                handle.addGestureRecognizer(recognizer)
+            }
+        }
+
+        @objc func handleHandleDrag(_ recognizer: HandleDragRecognizer) {
+            guard let hostView else { return }
+            let point = recognizer.location(in: hostView)
+            switch recognizer.state {
+            case .began:
+                let handle: SelectionHandle = recognizer.view === hostView.startHandle ? .start : .end
+                guard parent.tracker.range(order: parent.blockOrder) != nil else { return }
+                parent.tracker.beginHandleDrag(handle, order: parent.blockOrder)
+                let grabbed = recognizer.view?.center ?? .zero
+                let touch = recognizer.location(in: hostView.contentLayer)
+                grabOffset = CGVector(dx: grabbed.x - touch.x, dy: grabbed.y - touch.y)
+                let offset = grabOffset
+                beginAppDrag { [weak recognizer, weak hostView] in
+                    guard let recognizer, let hostView,
+                          recognizer.state == .began || recognizer.state == .changed else { return nil }
+                    let point = recognizer.location(in: hostView)
+                    return CGPoint(x: point.x + offset.dx, y: point.y + offset.dy)
+                }
+                handleDragActive = true
+            case .changed:
+                guard handleDragActive else { return }
+                trackAppDrag(to: CGPoint(x: point.x + grabOffset.dx, y: point.y + grabOffset.dy), in: hostView)
+            case .ended, .cancelled, .failed:
+                guard handleDragActive else { return }
+                handleDragActive = false
+                endAppDrag()
+            default:
+                break
+            }
+        }
+
+        func beginAppDrag(pointProvider: @escaping () -> CGPoint?) {
+            pendingNativeMenu?.cancel()
+            menuPresenter?.dismiss()
+            if dragPoint == nil, let scrollView = attachedScrollView {
+                scrollWasEnabled = scrollView.isScrollEnabled
+                scrollView.isScrollEnabled = false
+            }
+            dragPoint = pointProvider
+        }
+
+        /// Idempotent: drops any in-flight handle drag so a torn-down overlay can't leave scrolling disabled.
+        func abortDrag() {
+            if handleDragActive || nativeDragSwitched { parent.tracker.endSelection() }
+            handleDragActive = false
+            nativeDragSwitched = false
+            hasStartedDragging = false
+            nativeDrag = nil
+            nativeInitialRange = nil
+            nativeSelectionChanged = false
+            grabOffset = .zero
+            autoScroller.stop()
+            if dragPoint != nil { attachedScrollView?.isScrollEnabled = scrollWasEnabled }
+            dragPoint = nil
+        }
+
+        private func trackAppDrag(to point: CGPoint, in hostView: HostView) {
+            if let location = resolveLocation(at: point, in: hostView) {
+                parent.tracker.extendSelection(to: location)
+                refreshHighlights(in: hostView)
+            }
+            updateAutoScroll(at: point, in: hostView)
+        }
+
+        private func endAppDrag() {
+            parent.tracker.endSelection()
+            parent.tracker.endSelection()
+            let ended = dragPoint != nil
+            abortDrag()
+            if ended { presentMenuIfSelectionNonEmpty() }
+        }
+
+        // MARK: - Native handle drag leaving its block
+
+        func installNativeObserver() {
+            let observer = NativeHandleTouchObserver()
+            observer.delegate = self
+            observer.coordinateView = hostView
+            observer.onBegan = { [weak self] point in self?.nativeTouchBegan(at: point) }
+            observer.onMoved = { [weak self] point in self?.nativeTouchMoved(to: point) }
+            observer.onEnded = { [weak self] in self?.nativeTouchEnded() }
+            nativeObserver = observer
+        }
+
+        private func focusedTextView() -> (blockId: String, textView: UITextView)? {
+            for blockId in parent.blockOrder.blockIds {
+                if let textView = BlockTextViewRegistry.shared.textView(for: blockId), textView.isFirstResponder {
+                    return (blockId, textView)
+                }
+            }
+            return nil
+        }
+
+        private func nativeTouchBegan(at point: CGPoint) {
+            nativeDrag = nil
+            nativeInitialRange = nil
+            nativeSelectionChanged = false
+            guard let hostView, !parent.tracker.isActive, !nativeDragSwitched,
+                  let (blockId, textView) = focusedTextView(),
+                  let range = textView.selectedTextRange, !range.isEmpty else { return }
+            nativeDrag = NativeSelectionHandleDrag.begin(
+                touch: point,
+                blockId: blockId,
+                selectedRange: textView.selectedRange,
+                startCaret: textView.convert(textView.caretRect(for: range.start), to: hostView),
+                endCaret: textView.convert(textView.caretRect(for: range.end), to: hostView),
+                touchTarget: AppTheme.SelectionHandleMetrics.touchTarget
+            )
+            nativeInitialRange = textView.selectedRange
+        }
+
+        private func nativeTouchMoved(to point: CGPoint) {
+            guard let hostView else { return }
+            if nativeDragSwitched {
+                trackAppDrag(to: point, in: hostView)
+                return
+            }
+            switchToAppSelectionIfLeftBlock(nativeDrag, at: point, in: hostView)
+        }
+
+        private func switchToAppSelectionIfLeftBlock(_ candidate: NativeSelectionHandleDrag?, at point: CGPoint, in hostView: HostView) {
+            guard let drag = candidate,
+                  let textView = BlockTextViewRegistry.shared.textView(for: drag.blockId) else { return }
+            if textView.selectedRange != nativeInitialRange { nativeSelectionChanged = true }
+            guard NativeSelectionHandleDrag.shouldSwitch(
+                touch: point,
+                blockFrame: textView.convert(textView.bounds, to: hostView),
+                selectionChanged: nativeSelectionChanged
+            ) else { return }
+            nativeDragSwitched = true
+            nativeDrag = nil
+            pendingNativeMenu?.cancel()
+            parent.tracker.beginSelection(at: drag.anchor)
+            textView.selectedRange = NSRange(location: drag.fixedOffset, length: 0)
+            parent.onSelectionBegan()
+            cancelNativeTouches(in: textView)
+            textView.resignFirstResponder()
+            beginAppDrag { [weak self] in self?.nativeObserver?.lastPoint }
+            trackAppDrag(to: point, in: hostView)
+        }
+
+        // Cycling the recognizers cancels the in-flight native handle gesture so it can't take focus back.
+        private func cancelNativeTouches(in textView: UITextView) {
+            for recognizer in textView.gestureRecognizers ?? [] where recognizer.isEnabled {
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
+            }
+        }
+
+        // A quick flick can lift outside the block before any move event saw the selection change.
+        private func nativeTouchEnded() {
+            if !nativeDragSwitched, let hostView, let point = nativeObserver?.lastPoint, let drag = nativeDrag {
+                // Deferred so the text view finishes its own touch handling before it is told to resign.
+                DispatchQueue.main.async { [weak self, weak hostView] in
+                    guard let self, let hostView else { return }
+                    switchToAppSelectionIfLeftBlock(drag, at: point, in: hostView)
+                    if nativeDragSwitched { endAppDrag() }
+                }
+            }
+            nativeDrag = nil
+            guard nativeDragSwitched else { return }
+            endAppDrag()
+        }
+
         // MARK: - A5: auto-scroll near the viewport edge
 
         private func updateAutoScroll(at point: CGPoint, in hostView: HostView) {
@@ -524,14 +724,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         }
 
         private func performAutoScrollTick() -> Bool {
-            guard
-                hasStartedDragging,
-                let hostView,
-                let recognizer,
-                recognizer.state == .began || recognizer.state == .changed
-            else { return false }
+            guard isDraggingSelection, let hostView, let point = dragPoint?() else { return false }
 
-            let point = recognizer.location(in: hostView)
             let zone = CrossBlockSelectionAutoScrollZone.resolve(
                 touchY: point.y,
                 viewportHeight: hostView.bounds.height
@@ -551,23 +745,108 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
     }
 }
 
-final class PassthroughView: UIView {
+/// Passes touches through except over a visible selection handle.
+final class HandleHitTestingView: UIView {
+    var handles: [UIView] = []
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        nil
+        handles
+            .filter { !$0.isHidden && $0.frame.contains(point) }
+            .min { hypot($0.center.x - point.x, $0.center.y - point.y) < hypot($1.center.x - point.x, $1.center.y - point.y) }
     }
 }
 
-private final class SelectionHandleView: UIView {
+extension UITouch {
+    var isOnSelectionHandle: Bool { view is SelectionHandleView }
+}
+
+final class SelectionHandleView: UIView {
     init() {
-        let diameter: CGFloat = 14
-        super.init(frame: CGRect(x: 0, y: 0, width: diameter, height: diameter))
-        backgroundColor = UIColor(AppTheme.Colors.accent)
-        layer.cornerRadius = diameter / 2
-        isUserInteractionEnabled = false
+        let target = AppTheme.SelectionHandleMetrics.touchTarget
+        let diameter = AppTheme.SelectionHandleMetrics.dotDiameter
+        super.init(frame: CGRect(x: 0, y: 0, width: target, height: target))
+        let dot = UIView(frame: CGRect(x: (target - diameter) / 2, y: (target - diameter) / 2, width: diameter, height: diameter))
+        dot.backgroundColor = UIColor(AppTheme.Colors.accent)
+        dot.layer.cornerRadius = diameter / 2
+        dot.isUserInteractionEnabled = false
+        addSubview(dot)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+}
+
+/// Claims the touch the moment it lands so the scroll view and text views beneath don't also act on it.
+final class HandleDragRecognizer: UIGestureRecognizer {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .possible, touches.count == 1 else { return }
+        state = .began
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .began || state == .changed else { return }
+        state = .changed
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .began || state == .changed else { return }
+        state = .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard state == .began || state == .changed else { return }
+        state = .cancelled
+    }
+}
+
+/// Watches one finger without ever recognizing, so native text interaction is untouched.
+final class NativeHandleTouchObserver: UIGestureRecognizer {
+    var onBegan: ((CGPoint) -> Void)?
+    var onMoved: ((CGPoint) -> Void)?
+    var onEnded: (() -> Void)?
+    private(set) var lastPoint: CGPoint?
+    private(set) var trackedTouch: UITouch?
+
+    weak var coordinateView: UIView?
+
+    private func point(of touch: UITouch) -> CGPoint? {
+        coordinateView.map { touch.location(in: $0) }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard trackedTouch == nil, touches.count == 1, let touch = touches.first, let point = point(of: touch) else { return }
+        trackedTouch = touch
+        lastPoint = point
+        onBegan?(point)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = trackedTouch, touches.contains(touch), let point = point(of: touch) else { return }
+        lastPoint = point
+        onMoved?(point)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        finishIfTracked(in: touches)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        finishIfTracked(in: touches)
+    }
+
+    override func reset() {
+        super.reset()
+        trackedTouch = nil
+        lastPoint = nil
+    }
+
+    private func finishIfTracked(in touches: Set<UITouch>) {
+        guard let touch = trackedTouch, touches.contains(touch) else { return }
+        onEnded?()
+        trackedTouch = nil
+        lastPoint = nil
+        state = .failed
     }
 }
