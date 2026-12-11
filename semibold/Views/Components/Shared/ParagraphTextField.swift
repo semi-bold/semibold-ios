@@ -414,16 +414,31 @@ final class AccessoryToolbarCoordinator: NSObject {
 
     private var onIndent: (() -> Void)?
     private var onOutdent: (() -> Void)?
+    private var onFormat: ((InlineFormatKind) -> Void)?
     private var onDismissKeyboard: (() -> Void)?
 
     // 툴바와 키보드 사이 간격.
     static let keyboardGap: CGFloat = AppTheme.Spacing.sm
-    // HIG 최소 터치 영역. 아이콘(24pt)보다 넓게 잡아 탭이 빗나가지 않게 한다.
+    // HIG 최소 터치 영역. 보이는 배경(32pt)보다 넓게 잡아 탭이 빗나가지 않게 한다.
     static let buttonTouchSize: CGFloat = 44
+    static let barHeight: CGFloat = AppTheme.Spacing.xxxl
+    static let buttonVisualSize: CGFloat = AppTheme.Spacing.xl
+    static let buttonVisualGap: CGFloat = AppTheme.Spacing.sm
+    // 버튼 배경 간 간격 8pt → 피치 40pt. 터치 영역(44pt)은 4pt씩 겹친다.
+    static let buttonPitch: CGFloat = buttonVisualSize + buttonVisualGap
+    static let buttonSpacing: CGFloat = buttonPitch - buttonTouchSize
+    static let hairline: CGFloat = 1
+    static let separatorWidth: CGFloat = hairline
+    static let separatorHeight: CGFloat = AppTheme.Spacing.lg
+    // 아이콘 고유 크기(스페이싱 아님).
+    static let iconPointSize: CGFloat = 20
+    static let iconBoxSize: CGFloat = 20
+    // 구분선 양옆도 버튼 배경과 같은 간격이 되도록 터치 여백을 뺀 값.
+    static let separatorSpacing: CGFloat = buttonVisualGap - (buttonTouchSize - buttonVisualSize) / 2
 
     lazy var accessoryView: UIView = {
         let container = UIView(frame: CGRect(
-            x: 0, y: 0, width: 0, height: toolbar.frame.height + Self.keyboardGap
+            x: 0, y: 0, width: 0, height: Self.barHeight + Self.keyboardGap
         ))
         container.autoresizingMask = [.flexibleWidth]
         container.backgroundColor = .clear
@@ -433,39 +448,63 @@ final class AccessoryToolbarCoordinator: NSObject {
             toolbar.topAnchor.constraint(equalTo: container.topAnchor),
             toolbar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             toolbar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: toolbar.frame.height)
+            toolbar.heightAnchor.constraint(equalToConstant: Self.barHeight)
         ])
         return container
     }()
 
-    lazy var toolbar: UIToolbar = {
-        let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
-        toolbar.autoresizingMask = [.flexibleWidth]
-        toolbar.isTranslucent = false
-        toolbar.barTintColor = UIColor(AppTheme.Colors.Neutral.n800)
-        toolbar.sizeToFit()
-        return toolbar
-    }()
+    lazy var toolbar: AccessoryToolbarView = AccessoryToolbarView(dismissButton: dismissButton)
 
-    lazy var indentButton = makeButton(systemName: "increase.indent", action: #selector(handleIndentTap))
-    lazy var outdentButton = makeButton(systemName: "decrease.indent", action: #selector(handleOutdentTap))
+    lazy var boldButton = makeButton(
+        systemName: "bold", label: "굵게", action: #selector(handleBoldTap)
+    )
+    lazy var italicButton = makeButton(
+        systemName: "italic", label: "기울임", action: #selector(handleItalicTap)
+    )
+    lazy var codeButton = makeButton(
+        systemName: "chevron.left.forwardslash.chevron.right", label: "코드", action: #selector(handleCodeTap)
+    )
+    lazy var outdentButton = makeButton(
+        systemName: "decrease.indent", label: "내어쓰기", action: #selector(handleOutdentTap)
+    )
+    lazy var indentButton = makeButton(
+        systemName: "increase.indent", label: "들여쓰기", action: #selector(handleIndentTap)
+    )
     /// Uses the same custom `IconKeyboardHide` asset (a template-rendered
     /// SVG in `Assets.xcassets`) as the Figma `KeyboardToolbar_States`
     /// frame's dismiss icon, instead of the system `"keyboard"` SF Symbol —
     /// matches `BackButtonIcon`'s `IconHome` asset's rationale for going
     /// custom over a system glyph.
     lazy var dismissButton = makeButton(
-        image: UIImage(named: "IconKeyboardHide")?.withRenderingMode(.alwaysTemplate), action: #selector(handleDismissTap)
+        image: UIImage(named: "IconKeyboardHide")?.withRenderingMode(.alwaysTemplate),
+        label: "키보드 내리기",
+        tint: UIColor(AppTheme.Colors.Content.primary),
+        action: #selector(handleDismissTap)
     )
 
-    private func makeButton(systemName: String, action: Selector) -> UIButton {
-        makeButton(image: UIImage(systemName: systemName), action: action)
+    private func makeButton(systemName: String, label: String, action: Selector) -> AccessoryToolbarButton {
+        let config = UIImage.SymbolConfiguration(pointSize: Self.iconPointSize)
+        let symbol = UIImage(systemName: systemName, withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
+        return makeButton(image: symbol.map(Self.fittedToIconBox), label: label, action: action)
     }
 
-    private func makeButton(image: UIImage?, action: Selector) -> UIButton {
-        let button = UIButton(type: .system)
+    /// Scales a symbol down so it fits the Figma 20x20 icon box.
+    static func fittedToIconBox(_ image: UIImage) -> UIImage {
+        let box = iconBoxSize
+        let scale = min(1, box / image.size.width, box / image.size.height)
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
+    private func makeButton(
+        image: UIImage?, label: String, tint: UIColor = UIColor(AppTheme.Colors.Content.secondary), action: Selector
+    ) -> AccessoryToolbarButton {
+        let button = AccessoryToolbarButton(type: .system)
         button.setImage(image, for: .normal)
-        button.tintColor = UIColor(AppTheme.Colors.Content.secondary)
+        button.tintColor = tint
+        button.accessibilityLabel = label
         button.addTarget(self, action: action, for: .touchUpInside)
         button.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -477,41 +516,36 @@ final class AccessoryToolbarCoordinator: NSObject {
 
     /// The entire configuration surface for the shared toolbar — called
     /// once per focus change from `DetailScreen`, never per block/row.
-    /// `onIndent`/`onOutdent` non-`nil` is what decides whether the
-    /// indent/outdent buttons show at all (`nil` for a non-list block —
-    /// dismiss-only toolbar); `canIndent`/`canOutdent` only matter when
-    /// they do.
+    /// Bold/italic/code are always shown. `onIndent` non-`nil` is what
+    /// decides whether the outdent/indent buttons follow a separator (`nil`
+    /// for a non-list block); `canIndent`/`canOutdent` only matter then.
     func configure(
         canIndent: Bool,
         canOutdent: Bool,
         onIndent: (() -> Void)?,
         onOutdent: (() -> Void)?,
+        onFormat: ((InlineFormatKind) -> Void)? = nil,
         onDismissKeyboard: (() -> Void)?
     ) {
         self.onIndent = onIndent
         self.onOutdent = onOutdent
+        self.onFormat = onFormat
         self.onDismissKeyboard = onDismissKeyboard
+        var leading: [UIView] = [boldButton, italicButton, codeButton]
         if onIndent != nil {
             // outdent (내어쓰기, 왼쪽 방향) → indent (들여쓰기, 오른쪽 방향)
-            // 순서로 배치 — 각 아이콘이 텍스트를 밀어내는 실제 방향과
-            // 화면상 위치가 일치해 더 직관적이다.
-            toolbar.items = [
-                UIBarButtonItem(customView: outdentButton),
-                UIBarButtonItem(customView: indentButton),
-                UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
-                UIBarButtonItem(customView: dismissButton)
-            ]
-        } else {
-            toolbar.items = [
-                UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
-                UIBarButtonItem(customView: dismissButton)
-            ]
+            leading += [toolbar.separator, outdentButton, indentButton]
         }
+        toolbar.setLeadingViews(leading)
         indentButton.isEnabled = canIndent
         indentButton.alpha = canIndent ? 1.0 : 0.35
         outdentButton.isEnabled = canOutdent
         outdentButton.alpha = canOutdent ? 1.0 : 0.35
     }
+
+    @objc private func handleBoldTap() { onFormat?(.bold) }
+    @objc private func handleItalicTap() { onFormat?(.italic) }
+    @objc private func handleCodeTap() { onFormat?(.inlineCode) }
 
     /// The toolbar's indent button tap — only calls `onIndent` while
     /// `indentButton` is enabled, so a not-currently-indentable item's
@@ -536,6 +570,112 @@ final class AccessoryToolbarCoordinator: NSObject {
     /// The toolbar's keyboard-dismiss button tap.
     @objc private func handleDismissTap() {
         onDismissKeyboard?()
+    }
+}
+
+/// 44pt touch area with a centered 32pt rounded background.
+final class AccessoryToolbarButton: UIButton {
+    private let backgroundPlate = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        let side = AccessoryToolbarCoordinator.buttonVisualSize
+        backgroundPlate.isUserInteractionEnabled = false
+        backgroundPlate.backgroundColor = UIColor(AppTheme.Colors.Neutral.n700)
+        backgroundPlate.layer.cornerRadius = AppTheme.Radius.md
+        backgroundPlate.translatesAutoresizingMaskIntoConstraints = false
+        insertSubview(backgroundPlate, at: 0)
+        NSLayoutConstraint.activate([
+            backgroundPlate.widthAnchor.constraint(equalToConstant: side),
+            backgroundPlate.heightAnchor.constraint(equalToConstant: side),
+            backgroundPlate.centerXAnchor.constraint(equalTo: centerXAnchor),
+            backgroundPlate.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// UIButton adds/reorders its image view lazily, which can put it behind the plate.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        sendSubviewToBack(backgroundPlate)
+    }
+
+    var plateIsBehindImage: Bool {
+        guard let imageView, let plateIndex = subviews.firstIndex(of: backgroundPlate),
+              let imageIndex = subviews.firstIndex(of: imageView) else { return false }
+        return plateIndex < imageIndex
+    }
+}
+
+/// Bar from `KeyboardToolbar_States`: left-aligned button group, dismiss
+/// pinned right. Buttons are 44pt wide but their 32pt plates sit 8pt apart,
+/// so neighbouring hit areas overlap; `hitTest` splits the overlap evenly.
+final class AccessoryToolbarView: UIView {
+    let separator = UIView()
+    private let leadingStack = UIStackView()
+
+    /// Left group (in order) followed by dismiss.
+    var orderedViews: [UIView] { leadingStack.arrangedSubviews + [dismissButton] }
+
+    private let dismissButton: UIView
+
+    init(dismissButton: UIView) {
+        self.dismissButton = dismissButton
+        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: AccessoryToolbarCoordinator.barHeight))
+        autoresizingMask = [.flexibleWidth]
+        backgroundColor = UIColor(AppTheme.Colors.Neutral.n800)
+
+        let line = UIView()
+        line.backgroundColor = UIColor(AppTheme.Colors.Stroke.divider)
+        separator.backgroundColor = UIColor(AppTheme.Colors.Stroke.divider)
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            separator.widthAnchor.constraint(equalToConstant: AccessoryToolbarCoordinator.separatorWidth),
+            separator.heightAnchor.constraint(equalToConstant: AccessoryToolbarCoordinator.separatorHeight)
+        ])
+
+        leadingStack.axis = .horizontal
+        leadingStack.alignment = .center
+        leadingStack.spacing = AccessoryToolbarCoordinator.buttonSpacing
+        let inset = (AccessoryToolbarCoordinator.buttonTouchSize - AccessoryToolbarCoordinator.buttonVisualSize) / 2
+        [line, leadingStack, dismissButton].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            addSubview($0)
+        }
+        NSLayoutConstraint.activate([
+            line.topAnchor.constraint(equalTo: topAnchor),
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+            line.heightAnchor.constraint(equalToConstant: AccessoryToolbarCoordinator.hairline),
+            leadingStack.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: AppTheme.Spacing.sm - inset),
+            leadingStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            dismissButton.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -(AppTheme.Spacing.sm - inset)),
+            dismissButton.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Splits the overlapping touch areas evenly: the nearest button center wins.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard let hit, hit.isDescendant(of: leadingStack) else { return hit }
+        let buttons = leadingStack.arrangedSubviews.filter { $0 is AccessoryToolbarButton }
+        let covering = buttons.filter { convert($0.bounds, from: $0).contains(point) }
+        return covering.min { abs(convert($0.center, from: leadingStack).x - point.x)
+            < abs(convert($1.center, from: leadingStack).x - point.x) } ?? hit
+    }
+
+    func setLeadingViews(_ views: [UIView]) {
+        leadingStack.arrangedSubviews.forEach { leadingStack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        views.forEach { leadingStack.addArrangedSubview($0) }
+        if let index = views.firstIndex(of: separator) {
+            leadingStack.setCustomSpacing(AccessoryToolbarCoordinator.separatorSpacing, after: views[index - 1])
+            leadingStack.setCustomSpacing(AccessoryToolbarCoordinator.separatorSpacing, after: separator)
+        }
     }
 }
 

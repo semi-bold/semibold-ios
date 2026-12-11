@@ -75,6 +75,33 @@ struct KeyboardShortcutConversionTests {
         #expect(f.viewModel.pendingInlineSelection == .init(blockId: f.ids[0], range: NSRange(location: 3, length: 0)))
     }
 
+    @Test("Toolbar buttons toggle bold/italic/code on the selected range", arguments: [
+        (InlineFormatKind.bold, "hello **big** world"),
+        (InlineFormatKind.italic, "hello *big* world"),
+        (InlineFormatKind.inlineCode, "hello `big` world")
+    ])
+    func toolbarFormatsSelection(kind: InlineFormatKind, expected: String) throws {
+        let f = try makeFixture(["hello big world"])
+        f.viewModel.applyFormatShortcut(.init(kind), focusedBlockId: f.ids[0], tracker: f.tracker) { _ in NSRange(location: 6, length: 3) }
+        #expect(f.viewModel.textContent(forItemId: f.ids[0]).plainText == expected)
+        #expect(f.viewModel.pendingInlineSelection?.blockId == f.ids[0])
+    }
+
+    @Test("Toolbar code button at a caret inserts empty backticks with the caret between")
+    func toolbarCodeAtCaret() throws {
+        let f = try makeFixture(["ab"])
+        f.viewModel.applyFormatShortcut(.init(.inlineCode), focusedBlockId: f.ids[0], tracker: f.tracker) { _ in NSRange(location: 1, length: 0) }
+        #expect(f.viewModel.textContent(forItemId: f.ids[0]).plainText == "a``b")
+        #expect(f.viewModel.pendingInlineSelection == .init(blockId: f.ids[0], range: NSRange(location: 2, length: 0)))
+    }
+
+    @Test("Toolbar button toggles an already formatted selection off")
+    func toolbarTogglesOff() throws {
+        let f = try makeFixture(["hello **big** world"])
+        f.viewModel.applyFormatShortcut(.init(.bold), focusedBlockId: f.ids[0], tracker: f.tracker) { _ in NSRange(location: 8, length: 3) }
+        #expect(f.viewModel.textContent(forItemId: f.ids[0]).plainText == "hello big world")
+    }
+
     @Test("Cmd+K on a selection links only that range")
     func linkAppliesToSelection() throws {
         let f = try makeFixture(["hello big world"])
