@@ -152,8 +152,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         private var dragPoint: (() -> CGPoint?)?
         private var nativeObserver: NativeHandleTouchObserver?
         private var nativeDrag: NativeSelectionHandleDrag?
-        private var nativeInitialRange: NSRange?
-        private var nativeSelectionChanged = false
+        private var switchedNativeDrag: NativeSelectionHandleDrag?
         private var nativeDragSwitched = false
         private var scrollWasEnabled = true
         private var grabOffset = CGVector.zero
@@ -245,10 +244,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 menuPresenter?.dismiss()
                 return
             }
-            let candidates = parent.blockOrder.blockIds.compactMap { blockId -> (blockId: String, textView: UITextView)? in
-                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId) else { return nil }
-                return (blockId, textView)
-            }
+            let candidates = onScreenTextViews()
             let rects = CrossBlockSelectionHighlightGeometry.highlights(
                 for: selection.range, order: parent.blockOrder, candidates: candidates, in: hostView
             ).flatMap(\.rects)
@@ -451,6 +447,16 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             true
         }
 
+        // UIKit's loupe on an unfocused block would take focus mid-press and drop the keyboard, shifting the text under the finger.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            gestureRecognizer === recognizer
+                && otherGestureRecognizer is UILongPressGestureRecognizer
+                && (otherGestureRecognizer.view as? UITextView)?.isFirstResponder == false
+        }
+
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
             guard let hostView else { return }
             let point = recognizer.location(in: hostView)
@@ -458,6 +464,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 longPressRecognizedInTouch = true
+                // A hold on a selection knob belongs to the knob drag.
+                guard nativeDrag == nil, !nativeDragSwitched else { return }
                 pressDownPoint = point
                 hasStartedDragging = false
                 holdIsCaretPositioning = isInsideFocusedBlock(point, in: hostView)
@@ -475,7 +483,6 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                         return
                     }
                     parent.tracker.beginSelection(at: anchorLocation)
-                    parent.onSelectionBegan()
                     dragPoint = { [weak recognizer, weak hostView] in
                         guard let recognizer, let hostView,
                               recognizer.state == .began || recognizer.state == .changed else { return nil }
@@ -490,11 +497,13 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             case .ended, .cancelled, .failed:
                 if hasStartedDragging {
                     parent.tracker.endSelection()
+                    // Focus moves only after the drag, so the keyboard can't shift the text under the finger.
+                    parent.onSelectionBegan()
                     presentMenuIfSelectionNonEmpty()
                 } else if holdIsCaretPositioning {
                     if recognizer.state == .ended { scheduleEmptyCaretMenu(for: nil) }
-                } else if recognizer.state == .ended {
-                    presentCaretMenuAfterLongPress(at: pressDownPoint ?? point, in: hostView)
+                } else if recognizer.state == .ended, let pressDownPoint {
+                    presentCaretMenuAfterLongPress(at: pressDownPoint, in: hostView)
                 }
                 pressDownPoint = nil
                 hasStartedDragging = false
@@ -512,10 +521,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 if currentMenuSelection() == nil { menuPresenter?.dismiss() }
                 return
             }
-            let candidates = parent.blockOrder.blockIds.compactMap { blockId -> (blockId: String, textView: UITextView)? in
-                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId) else { return nil }
-                return (blockId, textView)
-            }
+            let candidates = onScreenTextViews()
             hostView.moveContentLayer(to: attachedScrollView)
             let highlights = CrossBlockSelectionHighlightGeometry.highlights(
                 for: range, order: parent.blockOrder, candidates: candidates, in: hostView.contentLayer
@@ -523,11 +529,16 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             hostView.render(highlights: highlights)
         }
 
-        private func resolveLocation(at point: CGPoint, in coordinateSpace: UIView) -> DocumentTextLocation? {
-            let candidates = parent.blockOrder.blockIds.compactMap { blockId -> (blockId: String, textView: UITextView)? in
-                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId) else { return nil }
+        // The lazy list keeps recycled rows registered off-window, and their stale frames would still claim on-screen points.
+        private func onScreenTextViews() -> [(blockId: String, textView: UITextView)] {
+            parent.blockOrder.blockIds.compactMap { blockId in
+                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId), textView.window != nil else { return nil }
                 return (blockId, textView)
             }
+        }
+
+        private func resolveLocation(at point: CGPoint, in coordinateSpace: UIView) -> DocumentTextLocation? {
+            let candidates = onScreenTextViews()
             return CrossBlockSelectionHitTester.location(forPoint: point, in: coordinateSpace, candidates: candidates)
         }
 
@@ -590,8 +601,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             nativeDragSwitched = false
             hasStartedDragging = false
             nativeDrag = nil
-            nativeInitialRange = nil
-            nativeSelectionChanged = false
+            switchedNativeDrag = nil
             grabOffset = .zero
             autoScroller.stop()
             if dragPoint != nil { attachedScrollView?.isScrollEnabled = scrollWasEnabled }
@@ -607,7 +617,6 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         }
 
         private func endAppDrag() {
-            parent.tracker.endSelection()
             parent.tracker.endSelection()
             let ended = dragPoint != nil
             abortDrag()
@@ -637,8 +646,6 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
 
         private func nativeTouchBegan(at point: CGPoint) {
             nativeDrag = nil
-            nativeInitialRange = nil
-            nativeSelectionChanged = false
             guard let hostView, !parent.tracker.isActive, !nativeDragSwitched,
                   let (blockId, textView) = focusedTextView(),
                   let range = textView.selectedTextRange, !range.isEmpty else { return }
@@ -650,36 +657,35 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 endCaret: textView.convert(textView.caretRect(for: range.end), to: hostView),
                 touchTarget: AppTheme.SelectionHandleMetrics.touchTarget
             )
-            nativeInitialRange = textView.selectedRange
+            if let nativeDrag {
+                grabOffset = CGVector(dx: nativeDrag.grabbedCaret.x - point.x, dy: nativeDrag.grabbedCaret.y - point.y)
+            }
         }
 
         private func nativeTouchMoved(to point: CGPoint) {
             guard let hostView else { return }
+            let target = CGPoint(x: point.x + grabOffset.dx, y: point.y + grabOffset.dy)
             if nativeDragSwitched {
-                trackAppDrag(to: point, in: hostView)
+                trackAppDrag(to: target, in: hostView)
                 return
             }
-            switchToAppSelectionIfLeftBlock(nativeDrag, at: point, in: hostView)
+            guard let drag = nativeDrag, let textView = BlockTextViewRegistry.shared.textView(for: drag.blockId) else { return }
+            switchToAppSelection(drag, textView: textView, at: target, in: hostView)
         }
 
-        private func switchToAppSelectionIfLeftBlock(_ candidate: NativeSelectionHandleDrag?, at point: CGPoint, in hostView: HostView) {
-            guard let drag = candidate,
-                  let textView = BlockTextViewRegistry.shared.textView(for: drag.blockId) else { return }
-            if textView.selectedRange != nativeInitialRange { nativeSelectionChanged = true }
-            guard NativeSelectionHandleDrag.shouldSwitch(
-                touch: point,
-                blockFrame: textView.convert(textView.bounds, to: hostView),
-                selectionChanged: nativeSelectionChanged
-            ) else { return }
+        // The text view keeps focus until the drag ends, so the keyboard can't shift the text under the finger.
+        private func switchToAppSelection(_ drag: NativeSelectionHandleDrag, textView: UITextView, at point: CGPoint, in hostView: HostView) {
             nativeDragSwitched = true
             nativeDrag = nil
+            switchedNativeDrag = drag
             pendingNativeMenu?.cancel()
             parent.tracker.beginSelection(at: drag.anchor)
             textView.selectedRange = NSRange(location: drag.fixedOffset, length: 0)
-            parent.onSelectionBegan()
             cancelNativeTouches(in: textView)
-            textView.resignFirstResponder()
-            beginAppDrag { [weak self] in self?.nativeObserver?.lastPoint }
+            let offset = grabOffset
+            beginAppDrag { [weak self] in
+                self?.nativeObserver?.lastPoint.map { CGPoint(x: $0.x + offset.dx, y: $0.y + offset.dy) }
+            }
             trackAppDrag(to: point, in: hostView)
         }
 
@@ -691,18 +697,18 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             }
         }
 
-        // A quick flick can lift outside the block before any move event saw the selection change.
         private func nativeTouchEnded() {
-            if !nativeDragSwitched, let hostView, let point = nativeObserver?.lastPoint, let drag = nativeDrag {
-                // Deferred so the text view finishes its own touch handling before it is told to resign.
-                DispatchQueue.main.async { [weak self, weak hostView] in
-                    guard let self, let hostView else { return }
-                    switchToAppSelectionIfLeftBlock(drag, at: point, in: hostView)
-                    if nativeDragSwitched { endAppDrag() }
-                }
-            }
             nativeDrag = nil
-            guard nativeDragSwitched else { return }
+            guard nativeDragSwitched, let drag = switchedNativeDrag else { return }
+            let textView = BlockTextViewRegistry.shared.textView(for: drag.blockId)
+            if let range = parent.tracker.range(order: parent.blockOrder),
+               let nativeRange = drag.nativeRange(for: range), let textView, textView.isFirstResponder {
+                parent.tracker.cancel()
+                textView.selectedRange = nativeRange
+            } else {
+                textView?.resignFirstResponder()
+                parent.onSelectionBegan()
+            }
             endAppDrag()
         }
 

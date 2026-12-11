@@ -114,13 +114,10 @@ struct CrossBlockSelectionHandleDragTests {
         #expect(result?.fixedOffset == 0)
     }
 
-    @Test("the switch to an app selection happens only once the finger leaves the block vertically")
-    func leavingBlock() {
-        let frame = CGRect(x: 0, y: 100, width: 300, height: 80)
-        #expect(!NativeSelectionHandleDrag.hasLeftBlock(touch: CGPoint(x: 500, y: 140), blockFrame: frame))
-        #expect(!NativeSelectionHandleDrag.hasLeftBlock(touch: CGPoint(x: 10, y: 180), blockFrame: frame))
-        #expect(NativeSelectionHandleDrag.hasLeftBlock(touch: CGPoint(x: 10, y: 181), blockFrame: frame))
-        #expect(NativeSelectionHandleDrag.hasLeftBlock(touch: CGPoint(x: 10, y: 99), blockFrame: frame))
+    @Test("the drag tracks the grabbed end's caret, not the knob under the finger")
+    func nativeGrabbedCaret() {
+        #expect(begin(at: CGPoint(x: 201, y: 162))?.grabbedCaret == CGPoint(x: 201, y: 150))
+        #expect(begin(at: CGPoint(x: 21, y: 98))?.grabbedCaret == CGPoint(x: 21, y: 110))
     }
 
     @Test("a native switch anchors at the fixed end and extends into the next block, forward or backward")
@@ -138,12 +135,12 @@ struct CrossBlockSelectionHandleDragTests {
         #expect(up.range(order: order) == CrossBlockSelectionRange(start: loc("a", 0), end: loc("a", 12)))
     }
 
-    @Test("leaving the block switches only if the native handle already moved the selection")
-    func switchRequiresSelectionChange() {
-        let frame = CGRect(x: 0, y: 100, width: 300, height: 80)
-        #expect(!NativeSelectionHandleDrag.shouldSwitch(touch: CGPoint(x: 10, y: 300), blockFrame: frame, selectionChanged: false))
-        #expect(NativeSelectionHandleDrag.shouldSwitch(touch: CGPoint(x: 10, y: 300), blockFrame: frame, selectionChanged: true))
-        #expect(!NativeSelectionHandleDrag.shouldSwitch(touch: CGPoint(x: 10, y: 140), blockFrame: frame, selectionChanged: true))
+    @Test("a drag that stays in its block goes back to a native range; one that leaves it does not")
+    func nativeRangeHandBack() {
+        let drag = begin(at: CGPoint(x: 201, y: 162))!
+        #expect(drag.nativeRange(for: CrossBlockSelectionRange(start: loc("a", 3), end: loc("a", 8))) == NSRange(location: 3, length: 5))
+        #expect(drag.nativeRange(for: CrossBlockSelectionRange(start: loc("a", 3), end: loc("b", 2))) == nil)
+        #expect(drag.nativeRange(for: CrossBlockSelectionRange(start: loc("a", 3), end: loc("a", 3))) == nil)
     }
 
     // MARK: - Drag lifecycle

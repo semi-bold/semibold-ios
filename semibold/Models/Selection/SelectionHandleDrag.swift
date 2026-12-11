@@ -7,9 +7,14 @@ enum SelectionHandle: Equatable {
 }
 
 /// A drag that began on one of the focused block's native selection handles.
+///
+/// The end knob hangs below its text view, so the touch usually lands on the next block and never reaches UIKit's own handle;
+/// the app drives the drag instead, from the first movement.
 struct NativeSelectionHandleDrag: Equatable {
     let blockId: String
     let fixedOffset: Int
+    /// The dragged end's caret center, so the drag tracks the caret rather than the finger sitting on the knob.
+    let grabbedCaret: CGPoint
 
     /// The native selection is always ordered, so the dragged handle's opposite end stays fixed even if the drag crosses over it.
     static func begin(
@@ -23,30 +28,35 @@ struct NativeSelectionHandleDrag: Equatable {
         guard selectedRange.length > 0 else { return nil }
         let startDistance = distance(from: touch, to: startCaret, handle: .start, touchTarget: touchTarget)
         let endDistance = distance(from: touch, to: endCaret, handle: .end, touchTarget: touchTarget)
+        let fixingEnd = NativeSelectionHandleDrag(
+            blockId: blockId, fixedOffset: selectedRange.location + selectedRange.length,
+            grabbedCaret: CGPoint(x: startCaret.midX, y: startCaret.midY)
+        )
+        let fixingStart = NativeSelectionHandleDrag(
+            blockId: blockId, fixedOffset: selectedRange.location,
+            grabbedCaret: CGPoint(x: endCaret.midX, y: endCaret.midY)
+        )
         switch (startDistance, endDistance) {
         case (nil, nil):
             return nil
         case let (start?, end?):
-            return start <= end ? fixingEnd(of: selectedRange, blockId: blockId) : fixingStart(of: selectedRange, blockId: blockId)
+            return start <= end ? fixingEnd : fixingStart
         case (_?, nil):
-            return fixingEnd(of: selectedRange, blockId: blockId)
+            return fixingEnd
         case (nil, _?):
-            return fixingStart(of: selectedRange, blockId: blockId)
+            return fixingStart
         }
-    }
-
-    /// True once the finger has left the block's text view vertically.
-    static func hasLeftBlock(touch: CGPoint, blockFrame: CGRect) -> Bool {
-        touch.y < blockFrame.minY || touch.y > blockFrame.maxY
-    }
-
-    /// Switches only after the native handle actually moved the selection, so a scroll that merely starts near a knob never does.
-    static func shouldSwitch(touch: CGPoint, blockFrame: CGRect, selectionChanged: Bool) -> Bool {
-        selectionChanged && hasLeftBlock(touch: touch, blockFrame: blockFrame)
     }
 
     var anchor: DocumentTextLocation {
         DocumentTextLocation(blockId: blockId, offset: fixedOffset)
+    }
+
+    /// A drag that ended inside its own block hands the range back to the text view, so focus and the keyboard never move.
+    func nativeRange(for range: CrossBlockSelectionRange) -> NSRange? {
+        guard range.start.blockId == blockId, range.end.blockId == blockId, !range.isCollapsed else { return nil }
+        let lower = min(range.start.offset, range.end.offset)
+        return NSRange(location: lower, length: abs(range.end.offset - range.start.offset))
     }
 
     // The start knob hangs above its caret and the end knob below it.
@@ -55,13 +65,5 @@ struct NativeSelectionHandleDrag: Equatable {
         let half = touchTarget / 2
         guard abs(touch.x - knobCenter.x) <= half, abs(touch.y - knobCenter.y) <= half else { return nil }
         return hypot(touch.x - knobCenter.x, touch.y - knobCenter.y)
-    }
-
-    private static func fixingEnd(of range: NSRange, blockId: String) -> NativeSelectionHandleDrag {
-        NativeSelectionHandleDrag(blockId: blockId, fixedOffset: range.location + range.length)
-    }
-
-    private static func fixingStart(of range: NSRange, blockId: String) -> NativeSelectionHandleDrag {
-        NativeSelectionHandleDrag(blockId: blockId, fixedOffset: range.location)
     }
 }
