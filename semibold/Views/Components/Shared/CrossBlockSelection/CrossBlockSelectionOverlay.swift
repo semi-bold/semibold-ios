@@ -55,8 +55,11 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         /// Lives inside the scroll view so highlights and handles scroll with the text.
         let contentLayer = HandleHitTestingView()
 
+        let keyboardHolder = KeyboardHolderView()
+
         override init(frame: CGRect) {
             super.init(frame: frame)
+            addSubview(keyboardHolder)
             addSubview(contentLayer)
             contentLayer.addSubview(startHandle)
             contentLayer.addSubview(endHandle)
@@ -483,7 +486,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                         return
                     }
                     parent.tracker.beginSelection(at: anchorLocation)
-                    dragPoint = { [weak recognizer, weak hostView] in
+                    holdKeyboard()
+                    beginAppDrag { [weak recognizer, weak hostView] in
                         guard let recognizer, let hostView,
                               recognizer.state == .began || recognizer.state == .changed else { return nil }
                         return recognizer.location(in: hostView)
@@ -497,8 +501,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             case .ended, .cancelled, .failed:
                 if hasStartedDragging {
                     parent.tracker.endSelection()
-                    // Focus moves only after the drag, so the keyboard can't shift the text under the finger.
                     parent.onSelectionBegan()
+                    abortDrag()
                     presentMenuIfSelectionNonEmpty()
                 } else if holdIsCaretPositioning {
                     if recognizer.state == .ended { scheduleEmptyCaretMenu(for: nil) }
@@ -606,6 +610,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             autoScroller.stop()
             if dragPoint != nil { attachedScrollView?.isScrollEnabled = scrollWasEnabled }
             dragPoint = nil
+            if let holder = hostView?.keyboardHolder, holder.isFirstResponder { _ = holder.resignFirstResponder() }
         }
 
         private func trackAppDrag(to point: CGPoint, in hostView: HostView) {
@@ -673,20 +678,26 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             switchToAppSelection(drag, textView: textView, at: target, in: hostView)
         }
 
-        // The text view keeps focus until the drag ends, so the keyboard can't shift the text under the finger.
         private func switchToAppSelection(_ drag: NativeSelectionHandleDrag, textView: UITextView, at point: CGPoint, in hostView: HostView) {
             nativeDragSwitched = true
             nativeDrag = nil
             switchedNativeDrag = drag
             pendingNativeMenu?.cancel()
             parent.tracker.beginSelection(at: drag.anchor)
-            textView.selectedRange = NSRange(location: drag.fixedOffset, length: 0)
             cancelNativeTouches(in: textView)
+            holdKeyboard()
             let offset = grabOffset
             beginAppDrag { [weak self] in
                 self?.nativeObserver?.lastPoint.map { CGPoint(x: $0.x + offset.dx, y: $0.y + offset.dy) }
             }
             trackAppDrag(to: point, in: hostView)
+        }
+
+        // The focused row can scroll away mid-drag and the lazy list would drop it, closing the keyboard and shifting the text
+        // under the finger; a stand-in input keeps the keyboard up until the drag ends.
+        private func holdKeyboard() {
+            guard focusedTextView() != nil, let holder = hostView?.keyboardHolder else { return }
+            holder.becomeFirstResponder()
         }
 
         // Cycling the recognizers cancels the in-flight native handle gesture so it can't take focus back.
@@ -702,11 +713,11 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             guard nativeDragSwitched, let drag = switchedNativeDrag else { return }
             let textView = BlockTextViewRegistry.shared.textView(for: drag.blockId)
             if let range = parent.tracker.range(order: parent.blockOrder),
-               let nativeRange = drag.nativeRange(for: range), let textView, textView.isFirstResponder {
+               let nativeRange = drag.nativeRange(for: range), let textView, textView.window != nil {
                 parent.tracker.cancel()
+                textView.becomeFirstResponder()
                 textView.selectedRange = nativeRange
             } else {
-                textView?.resignFirstResponder()
                 parent.onSelectionBegan()
             }
             endAppDrag()
@@ -749,6 +760,15 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             return true
         }
     }
+}
+
+/// Takes keyboard focus during a selection drag and ignores typing.
+final class KeyboardHolderView: UIView, UIKeyInput {
+    override var canBecomeFirstResponder: Bool { true }
+    override var inputAccessoryView: UIView? { AccessoryToolbarCoordinator.shared.accessoryView }
+    var hasText: Bool { false }
+    func insertText(_ text: String) {}
+    func deleteBackward() {}
 }
 
 /// Passes touches through except over a visible selection handle.
