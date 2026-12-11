@@ -50,10 +50,14 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         private let startHandle = SelectionHandleView()
         private let endHandle = SelectionHandleView()
 
+        /// Lives inside the scroll view so highlights and handles scroll with the text.
+        let contentLayer = PassthroughView()
+
         override init(frame: CGRect) {
             super.init(frame: frame)
-            addSubview(startHandle)
-            addSubview(endHandle)
+            addSubview(contentLayer)
+            contentLayer.addSubview(startHandle)
+            contentLayer.addSubview(endHandle)
             startHandle.isHidden = true
             endHandle.isHidden = true
         }
@@ -72,6 +76,16 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             coordinator?.attachRecognizerIfNeeded()
+        }
+
+        func moveContentLayer(to scrollView: UIScrollView?) {
+            guard let scrollView else {
+                if contentLayer.superview !== self { addSubview(contentLayer) }
+                return
+            }
+            if contentLayer.superview !== scrollView { scrollView.addSubview(contentLayer) }
+            scrollView.bringSubviewToFront(contentLayer)
+            contentLayer.frame = CGRect(origin: .zero, size: scrollView.contentSize)
         }
 
         func clearHighlights() {
@@ -97,7 +111,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 highlightView.backgroundColor = UIColor(AppTheme.Colors.accent).withAlphaComponent(0.28)
                 highlightView.layer.cornerRadius = 3
                 highlightView.isUserInteractionEnabled = false
-                insertSubview(highlightView, belowSubview: startHandle)
+                contentLayer.insertSubview(highlightView, belowSubview: startHandle)
                 highlightViews.append(highlightView)
             }
 
@@ -105,8 +119,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             startHandle.center = CGPoint(x: firstRect.minX, y: firstRect.minY)
             endHandle.isHidden = false
             endHandle.center = CGPoint(x: lastRect.maxX, y: lastRect.maxY)
-            bringSubviewToFront(startHandle)
-            bringSubviewToFront(endHandle)
+            contentLayer.bringSubviewToFront(startHandle)
+            contentLayer.bringSubviewToFront(endHandle)
         }
     }
 
@@ -122,11 +136,15 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
         private var pendingTapMenu: DispatchWorkItem?
         private var longPressRecognizedInTouch = false
         private weak var attachedScrollView: UIScrollView?
+        private var offsetObservation: NSKeyValueObservation?
+        private var resumeMenuAfterScroll = false
+        private var scrollSettleWork: DispatchWorkItem?
 
         private let autoScroller = CrossBlockSelectionAutoScroller()
 
         private var pressDownPoint: CGPoint?
         private var hasStartedDragging = false
+        private var holdIsCaretPositioning = false
 
         let dragThreshold: CGFloat = 10
 
@@ -162,6 +180,8 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                     self?.pendingNativeMenu?.cancel()
                     self?.pendingCaretMenu?.cancel()
                     self?.pendingTapMenu?.cancel()
+                    self?.scrollSettleWork?.cancel()
+                    self?.resumeMenuAfterScroll = false
                     self?.menuPresenter?.dismiss()
                 }
             }
@@ -240,8 +260,9 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             return nil
         }
 
-        private func presentEmptyCaretMenu(expecting caret: EmptyCaretMenuTrigger.Caret) {
-            guard let hostView, focusedCaret() == caret,
+        /// `nil` means wherever the caret settles, since the loupe nudges it after release.
+        private func presentEmptyCaretMenu(expecting expected: EmptyCaretMenuTrigger.Caret?) {
+            guard let caret = focusedCaret(), expected == nil || expected == caret, let hostView,
                   let textView = BlockTextViewRegistry.shared.textView(for: caret.blockId),
                   let end = textView.selectedTextRange?.end else { return }
             let rect = textView.convert(textView.caretRect(for: end), to: hostView)
@@ -256,7 +277,7 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             menuPresenter?.present(.emptyCaret, at: rect)
         }
 
-        private func scheduleEmptyCaretMenu(for caret: EmptyCaretMenuTrigger.Caret) {
+        private func scheduleEmptyCaretMenu(for caret: EmptyCaretMenuTrigger.Caret?) {
             pendingCaretMenu?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.presentEmptyCaretMenu(expecting: caret) }
             pendingCaretMenu = work
@@ -268,6 +289,14 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                   let textView = BlockTextViewRegistry.shared.textView(for: location.blockId),
                   textView.convert(textView.bounds, to: hostView).contains(point) else { return nil }
             return EmptyCaretMenuTrigger.Caret(blockId: location.blockId, offset: location.offset)
+        }
+
+        // A hold inside the focused block belongs to the text view's loupe, so the caret ends up where the finger left it.
+        private func isInsideFocusedBlock(_ point: CGPoint, in hostView: HostView) -> Bool {
+            parent.blockOrder.blockIds.contains { blockId in
+                guard let textView = BlockTextViewRegistry.shared.textView(for: blockId), textView.isFirstResponder else { return false }
+                return textView.convert(textView.bounds, to: hostView).contains(point)
+            }
         }
 
         private func presentCaretMenuAfterLongPress(at point: CGPoint, in hostView: HostView) {
@@ -344,6 +373,42 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             scrollView.addGestureRecognizer(recognizer)
             scrollView.addGestureRecognizer(tapRecognizer)
             attachedScrollView = scrollView
+            hostView.moveContentLayer(to: scrollView)
+            offsetObservation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
+                MainActor.assumeIsolated { self?.scrollViewDidScroll(scrollView) }
+            }
+        }
+
+        // Highlights follow the text natively; only blocks newly realized by the lazy list need a refresh, and the menu waits out the scroll.
+        private func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard let hostView else { return }
+            if parent.tracker.isActive { refreshHighlights(in: hostView) }
+            if parent.tracker.isMenuVisible, !hasStartedDragging {
+                resumeMenuAfterScroll = true
+                pendingNativeMenu?.cancel()
+                menuPresenter?.dismiss()
+            }
+            guard resumeMenuAfterScroll else { return }
+            scrollSettleWork?.cancel()
+            let work = DispatchWorkItem { [weak self, weak scrollView] in
+                guard let self, let scrollView else { return }
+                guard !scrollView.isDragging, !scrollView.isDecelerating else {
+                    scrollViewDidScroll(scrollView)
+                    return
+                }
+                resumeMenuAfterScroll = false
+                resumeMenu()
+            }
+            scrollSettleWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + AppTheme.Timing.nativeSelectionMenuDelay, execute: work)
+        }
+
+        private func resumeMenu() {
+            if let selection = presentedSelection, selection.range.isCollapsed {
+                if let caret = focusedCaret() { presentEmptyCaretMenu(expecting: caret) }
+            } else {
+                presentMenuIfSelectionNonEmpty()
+            }
         }
 
         func detachRecognizer() {
@@ -353,6 +418,9 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             if let tapRecognizer {
                 attachedScrollView?.removeGestureRecognizer(tapRecognizer)
             }
+            offsetObservation = nil
+            scrollSettleWork?.cancel()
+            hostView?.moveContentLayer(to: nil)
             attachedScrollView = nil
         }
 
@@ -372,9 +440,10 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 longPressRecognizedInTouch = true
                 pressDownPoint = point
                 hasStartedDragging = false
+                holdIsCaretPositioning = isInsideFocusedBlock(point, in: hostView)
 
             case .changed:
-                guard let pressDownPoint else { return }
+                guard let pressDownPoint, !holdIsCaretPositioning else { return }
                 if !hasStartedDragging {
                     let distance = hypot(point.x - pressDownPoint.x, point.y - pressDownPoint.y)
                     guard distance >= dragThreshold else { return }
@@ -397,11 +466,14 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 if hasStartedDragging {
                     parent.tracker.endSelection()
                     presentMenuIfSelectionNonEmpty()
+                } else if holdIsCaretPositioning {
+                    if recognizer.state == .ended { scheduleEmptyCaretMenu(for: nil) }
                 } else if recognizer.state == .ended {
                     presentCaretMenuAfterLongPress(at: pressDownPoint ?? point, in: hostView)
                 }
                 pressDownPoint = nil
                 hasStartedDragging = false
+                holdIsCaretPositioning = false
                 autoScroller.stop()
 
             default:
@@ -419,8 +491,9 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
                 guard let textView = BlockTextViewRegistry.shared.textView(for: blockId) else { return nil }
                 return (blockId, textView)
             }
+            hostView.moveContentLayer(to: attachedScrollView)
             let highlights = CrossBlockSelectionHighlightGeometry.highlights(
-                for: range, order: parent.blockOrder, candidates: candidates, in: hostView
+                for: range, order: parent.blockOrder, candidates: candidates, in: hostView.contentLayer
             )
             hostView.render(highlights: highlights)
         }
@@ -475,6 +548,12 @@ struct CrossBlockSelectionOverlay: UIViewRepresentable {
             }
             return true
         }
+    }
+}
+
+final class PassthroughView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        nil
     }
 }
 
