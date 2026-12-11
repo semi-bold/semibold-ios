@@ -313,7 +313,13 @@ struct DetailScreen: View {
         CrossBlockSelectionOverlay(
             tracker: crossBlockSelectionTracker,
             blockOrder: BlockOrder(blockIds: viewModel.items.map(\.id)),
-            onSelectionBegan: { focusedBlockId = nil }
+            onSelectionBegan: { focusedBlockId = nil },
+            onCaretRequested: { blockId, offset in
+                viewModel.requestInlineSelection(blockId: blockId, range: NSRange(location: offset, length: 0))
+            },
+            onMenuItem: { item, selection in
+                viewModel.performSelectionMenuItem(item, selection: selection, tracker: crossBlockSelectionTracker)
+            }
         )
     }
 

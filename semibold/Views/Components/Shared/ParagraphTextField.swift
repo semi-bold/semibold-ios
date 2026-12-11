@@ -231,6 +231,16 @@ struct ParagraphTextField: UIViewRepresentable {
             self.parent = parent
         }
 
+        /// An empty menu suppresses the system menu; the app's own menu is shown by `TextSelectionMenuPresenter`.
+        /// Shortcuts (Cmd+C/X/V/A) bypass the menu and still reach `copy`/`cut`/`paste`.
+        func textView(
+            _ textView: UITextView,
+            editMenuForTextIn range: NSRange,
+            suggestedActions: [UIMenuElement]
+        ) -> UIMenu? {
+            UIMenu(children: [])
+        }
+
         func textView(
             _ textView: UITextView,
             shouldChangeTextIn range: NSRange,
@@ -314,6 +324,26 @@ final class IndentableTextView: UITextView {
     var onOutdent: (() -> Void)?
 
     var pasteboard: UIPasteboard = .general
+
+    /// Broadcasts via notification instead of the delegate so SwiftUI never observes selection changes.
+    override var selectedTextRange: UITextRange? {
+        didSet {
+            let range = selectedRange
+            guard range != lastBroadcastSelection else { return }
+            lastBroadcastSelection = range
+            NotificationCenter.default.post(name: .blockTextSelectionDidChange, object: self)
+        }
+    }
+
+    private var lastBroadcastSelection: NSRange?
+
+    override var text: String! {
+        didSet { lastBroadcastSelection = nil }
+    }
+
+    override var attributedText: NSAttributedString! {
+        didSet { lastBroadcastSelection = nil }
+    }
 
     override func copy(_ sender: Any?) {
         writeSelectionAsPlainText()

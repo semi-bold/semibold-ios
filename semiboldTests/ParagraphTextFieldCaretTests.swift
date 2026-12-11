@@ -268,3 +268,26 @@ struct IndentableTextViewBuiltInFormattingTests {
         }
     }
 }
+
+@MainActor
+struct NativeEditMenuSuppressionTests {
+    @Test("the text view's delegate returns an empty menu so the system menu never shows")
+    func emptyMenu() throws {
+        let field = ParagraphTextField(
+            blockId: "b", text: .constant("hi"), onTextChange: { _ in }, onEnter: { _ in },
+            onBackspaceAtStart: {}, selectionToApply: .constant(nil)
+        )
+        let coordinator = field.makeCoordinator()
+        let tv = IndentableTextView()
+        let menu = coordinator.textView(tv, editMenuForTextIn: NSRange(location: 0, length: 2), suggestedActions: [UIAction(title: "x") { _ in }])
+        #expect(try #require(menu).children.isEmpty)
+    }
+
+    @Test("copy stays available to keyboard shortcuts")
+    func shortcutsStillAvailable() {
+        let tv = IndentableTextView()
+        tv.text = "hello"
+        tv.selectedRange = NSRange(location: 0, length: 5)
+        #expect(tv.canPerformAction(#selector(UIResponder.copy(_:)), withSender: nil))
+    }
+}

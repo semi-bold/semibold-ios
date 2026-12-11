@@ -68,7 +68,7 @@ extension DetailViewModel {
         return listGroupsById
     }
 
-    private func deleteSelectedRange(_ range: CrossBlockSelectionRange) {
+    func deleteSelectedRange(_ range: CrossBlockSelectionRange) {
         let order = BlockOrder(blockIds: items.map(\.id))
         let touchedItemIds = items
             .filter { range.isFullySelected(blockId: $0.id, order: order) || range.isBoundary(blockId: $0.id) }
