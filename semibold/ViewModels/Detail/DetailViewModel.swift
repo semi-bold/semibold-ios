@@ -146,6 +146,19 @@ final class DetailViewModel {
     /// wherever the text view puts it by default."
     private(set) var focusedBlockCursorOffset: Int?
 
+    struct InlineSelectionRequest: Equatable {
+        let blockId: String
+        let range: NSRange
+    }
+
+    /// Selection the view should restore so the
+    /// same text stays selected; cleared by `inlineSelectionHandled()`.
+    private(set) var pendingInlineSelection: InlineSelectionRequest?
+
+    func requestInlineSelection(blockId: String, range: NSRange) {
+        pendingInlineSelection = InlineSelectionRequest(blockId: blockId, range: range)
+    }
+
     /// The id of a block whose keyboard focus should be explicitly
     /// dropped — the opposite of `focusedBlockId`. Set right after a
     /// block becomes a divider (Slash Command's Divider option, or typing
@@ -602,14 +615,10 @@ final class DetailViewModel {
             // them could otherwise leave e.g. this text saved but its
             // owning item's `revision` bump lost.
             try documentItemRepository.context.withTransaction {
-                if let existingMarks = marksByItemId[blockId], !existingMarks.isEmpty {
-                    try textMarkRepository.deleteAll(itemId: blockId, save: false)
-                    marksByItemId[blockId] = nil
-                }
-                textContents[blockId] = try textItemRepository.update(content, save: false)
-                var item = items[index]
-                item.revision += 1
-                items[index] = try documentItemRepository.update(item, save: false)
+                let edit = try stageBlockEdit(content, at: index)
+                if edit.clearedMarks { marksByItemId[blockId] = nil }
+                textContents[blockId] = edit.content
+                items[index] = edit.item
             }
         } catch {
             // §15.2 "저장 실패" — the edit stays in memory (so the user
@@ -618,6 +627,55 @@ final class DetailViewModel {
             // it.
             errorMessage = AppErrorMessages.saveFailed
         }
+    }
+
+    private struct StagedBlockEdit {
+        let content: TextContent
+        let item: DocumentItem
+        let clearedMarks: Bool
+    }
+
+    /// Single home of the per-block save rules: drop stale marks, write the text, bump the revision. Does not save or touch memory.
+    private func stageBlockEdit(_ content: TextContent, at index: Int) throws -> StagedBlockEdit {
+        let blockId = content.itemId
+        var cleared = false
+        if let existingMarks = marksByItemId[blockId], !existingMarks.isEmpty {
+            try textMarkRepository.deleteAll(itemId: blockId, save: false)
+            cleared = true
+        }
+        let savedContent = try textItemRepository.update(content, save: false)
+        var item = items[index]
+        item.revision += 1
+        return StagedBlockEdit(content: savedContent, item: try documentItemRepository.update(item, save: false), clearedMarks: cleared)
+    }
+
+    /// Saves several blocks' text in one transaction; on failure rolls back and leaves memory untouched.
+    func persistInlineFormat(_ newTexts: [String: String], orderedIds: [String]) -> Bool {
+        var staged: [String: StagedBlockEdit] = [:]
+        let context = documentItemRepository.context
+        do {
+            try context.withTransaction {
+                for id in orderedIds {
+                    guard let text = newTexts[id], var content = textContents[id],
+                          let index = items.firstIndex(where: { $0.id == id }) else { continue }
+                    content.plainText = text
+                    staged[id] = try stageBlockEdit(content, at: index)
+                }
+            }
+        } catch {
+            // Discard the half-staged rows so the store matches the untouched in-memory state.
+            context.rollback()
+            errorMessage = AppErrorMessages.saveFailed
+            return false
+        }
+        for id in orderedIds {
+            cancelPendingSave(id)
+            guard let edit = staged[id], let index = items.firstIndex(where: { $0.id == id }) else { continue }
+            textContents[id] = edit.content
+            items[index] = edit.item
+            if edit.clearedMarks { marksByItemId[id] = nil }
+        }
+        return true
     }
 
     /// Toggles a `.checklistItem` block's done/not-done state (§7.1's
@@ -771,6 +829,10 @@ final class DetailViewModel {
     func focusHandled() {
         focusedBlockId = nil
         focusedBlockCursorOffset = nil
+    }
+
+    func inlineSelectionHandled() {
+        pendingInlineSelection = nil
     }
 
     /// Clears `blockIdToDefocus` once the view has dropped local keyboard

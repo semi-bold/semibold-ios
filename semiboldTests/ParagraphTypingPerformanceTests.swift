@@ -29,7 +29,7 @@ struct ParagraphTypingPerformanceTests {
             onTextChange: { _ in },
             onEnter: { _ in },
             onBackspaceAtStart: {},
-            cursorOffsetToApply: .constant(nil)
+            selectionToApply: .constant(nil)
         )
         let coordinator = field.makeCoordinator()
         box.coordinator = coordinator

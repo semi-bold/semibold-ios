@@ -15,7 +15,7 @@ enum QuoteBlockView {
         item: DocumentItem,
         content: TextContent,
         focusedBlockId: FocusState<String?>.Binding,
-        cursorOffsetToApply: Binding<Int?>,
+        selectionToApply: Binding<NSRange?>,
         onTextChange: @escaping (String) -> Void,
         onEnter: @escaping (String, Int) -> Void,
         onBackspaceAtStart: @escaping (String) -> Void
@@ -24,7 +24,7 @@ enum QuoteBlockView {
             item: item,
             content: content,
             focusedBlockId: focusedBlockId,
-            cursorOffsetToApply: cursorOffsetToApply,
+            selectionToApply: selectionToApply,
             textStyle: AppTheme.Typography.body,
             textColor: AppTheme.Colors.Content.secondary,
             leadingContent: .quoteBar,

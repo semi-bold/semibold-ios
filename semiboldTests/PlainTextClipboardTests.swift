@@ -24,7 +24,7 @@ struct PlainTextClipboardTests {
             onTextChange: { _ in },
             onEnter: { _ in },
             onBackspaceAtStart: {},
-            cursorOffsetToApply: .constant(nil)
+            selectionToApply: .constant(nil)
         )
         let textView = IndentableTextView()
         textView.pasteboard = pb

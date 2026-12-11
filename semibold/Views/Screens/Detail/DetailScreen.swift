@@ -19,7 +19,8 @@ import SwiftUI
 struct DetailScreen: View {
     @State private var viewModel: DetailViewModel
     @FocusState private var focusedBlockId: String?
-    @State private var cursorOffsetToApply: Int?
+    @State private var selectionToApply: NSRange?
+    @State private var selectionTargetBlockId: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -65,8 +66,21 @@ struct DetailScreen: View {
         .onChange(of: viewModel.focusedBlockId) { _, newValue in
             guard let newValue else { return }
             focusedBlockId = newValue
-            cursorOffsetToApply = viewModel.focusedBlockCursorOffset
+            selectionToApply = viewModel.focusedBlockCursorOffset.map { NSRange(location: $0, length: 0) }
             viewModel.focusHandled()
+        }
+        .onChange(of: viewModel.pendingInlineSelection) { _, request in
+            guard let request else { return }
+            selectionTargetBlockId = request.blockId
+            focusedBlockId = request.blockId
+            selectionToApply = request.range
+            viewModel.inlineSelectionHandled()
+        }
+        .onChange(of: focusedBlockId) { _, newValue in
+            if newValue != nil { crossBlockSelectionTracker.cancel() }
+            guard let target = selectionTargetBlockId, newValue != target else { return }
+            selectionTargetBlockId = nil
+            selectionToApply = nil
         }
         .onChange(of: viewModel.blockIdToDefocus) { _, newValue in
             guard let newValue else { return }
@@ -151,9 +165,17 @@ struct DetailScreen: View {
 
     // MARK: - macOS keyboard shortcuts
 
-    /// Invisible buttons that exist only to register the macOS
-    /// keyboard shortcuts from §13.2 — Cmd+B/I/K — and apply them to
-    /// whichever block currently has keyboard focus.
+    private func applyFormatShortcut(_ shortcut: DetailViewModel.FormatShortcut) {
+        viewModel.applyFormatShortcut(
+            shortcut,
+            focusedBlockId: focusedBlockId,
+            tracker: crossBlockSelectionTracker
+        ) { BlockTextViewRegistry.shared.textView(for: $0)?.selectedRange }
+    }
+
+    /// Invisible buttons that register Cmd+B/I/K. They work without a focused
+    /// text view (cross-block selection has none); the focused block's
+    /// selection is read from its text view only when a shortcut fires.
     ///
     /// Cmd+Option+1/2/3 (heading conversion/re-leveling) was deliberately
     /// left out — this app's users are already fluent in the Markdown
@@ -171,20 +193,17 @@ struct DetailScreen: View {
     private var keyboardShortcuts: some View {
         Group {
             Button("Bold") {
-                guard let blockId = focusedBlockId else { return }
-                viewModel.toggleBoldOnBlock(blockId)
+                applyFormatShortcut(.bold)
             }
             .keyboardShortcut("b", modifiers: [.command])
 
             Button("Italic") {
-                guard let blockId = focusedBlockId else { return }
-                viewModel.toggleItalicOnBlock(blockId)
+                applyFormatShortcut(.italic)
             }
             .keyboardShortcut("i", modifiers: [.command])
 
             Button("Link") {
-                guard let blockId = focusedBlockId else { return }
-                viewModel.toggleLinkOnBlock(blockId)
+                applyFormatShortcut(.link)
             }
             .keyboardShortcut("k", modifiers: [.command])
         }
@@ -350,7 +369,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -362,7 +381,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -375,7 +394,7 @@ struct DetailScreen: View {
                 content: content,
                 depth: viewModel.depth(forItemId: item.id),
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -391,7 +410,7 @@ struct DetailScreen: View {
                 content: content,
                 depth: viewModel.depth(forItemId: item.id),
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -407,7 +426,7 @@ struct DetailScreen: View {
                 numberedListNumber: viewModel.numberedListNumber(forItemId: item.id),
                 depth: viewModel.depth(forItemId: item.id),
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -421,7 +440,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -433,7 +452,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)
@@ -445,7 +464,7 @@ struct DetailScreen: View {
                 item: item,
                 content: content,
                 focusedBlockId: $focusedBlockId,
-                cursorOffsetToApply: $cursorOffsetToApply,
+                selectionToApply: $selectionToApply,
                 onTextChange: { text in viewModel.updateBlockText(item.id, text: text) },
                 onEnter: { text, cursorOffset in
                     viewModel.insertBlock(after: item.id, currentText: text, cursorOffset: cursorOffset)

@@ -68,11 +68,11 @@ struct ParagraphTextField: UIViewRepresentable {
     /// same hardware-only scope as `onIndent`'s doc comment explains.
     var onOutdent: (() -> Void)? = nil
 
-    /// A one-shot character offset to move the caret to once this block
-    /// becomes focused, e.g. the merge point when a Backspace-at-start
-    /// merges the block below into this one. `DetailScreen` clears this back
-    /// to `nil` once it's been applied.
-    @Binding var cursorOffsetToApply: Int?
+    /// A one-shot selection to apply once this block becomes focused: a
+    /// caret (zero length) at e.g. the merge point after a Backspace-at-start,
+    /// or the range that keeps the same text selected after an inline format
+    /// toggle. Cleared back to `nil` once it's been applied.
+    @Binding var selectionToApply: NSRange?
 
     /// Monospaced for code blocks, otherwise the system font at `textStyle`'s size/weight.
     var baseFont: UIFont {
@@ -89,6 +89,7 @@ struct ParagraphTextField: UIViewRepresentable {
         textView.backgroundColor = .clear
         textView.textColor = UIColor(textColor)
         textView.isScrollEnabled = false
+        textView.allowsEditingTextAttributes = false
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
         textView.text = text
@@ -141,13 +142,27 @@ struct ParagraphTextField: UIViewRepresentable {
             restyle(uiView)
         }
 
-        if let offset = cursorOffsetToApply {
-            let clamped = min(max(offset, 0), uiView.text.utf16.count)
-            uiView.selectedRange = NSRange(location: clamped, length: 0)
+        if let requested = selectionToApply {
+            applyRequestedSelection(requested, to: uiView, coordinator: context.coordinator)
             DispatchQueue.main.async {
-                cursorOffsetToApply = nil
+                selectionToApply = nil
             }
         }
+    }
+
+    /// Waits for a deferred external text push so the range lands on the new text.
+    func applyRequestedSelection(_ range: NSRange, to textView: UITextView, coordinator: Coordinator) {
+        if coordinator.deferredExternalText != nil {
+            coordinator.deferredSelection = range
+        } else {
+            Self.applySelection(range, to: textView)
+        }
+    }
+
+    static func applySelection(_ range: NSRange, to textView: UITextView) {
+        let length = textView.text.utf16.count
+        let location = min(max(range.location, 0), length)
+        textView.selectedRange = NSRange(location: location, length: min(max(range.length, 0), length - location))
     }
 
     /// Assigning text moves the caret to the end; keep it where the user was.
@@ -237,6 +252,7 @@ struct ParagraphTextField: UIViewRepresentable {
         }
 
         var deferredExternalText: String?
+        var deferredSelection: NSRange?
 
         /// Styling is skipped while composing; catch up once the syllable commits.
         func compositionDidEnd(_ textView: UITextView) {
@@ -247,6 +263,10 @@ struct ParagraphTextField: UIViewRepresentable {
                 parent.text = deferred
                 parent.replaceText(in: textView, coordinator: self)
                 parent.onTextChange(deferred)
+                if let selection = deferredSelection {
+                    deferredSelection = nil
+                    ParagraphTextField.applySelection(selection, to: textView)
+                }
             }
             parent.restyle(textView)
         }

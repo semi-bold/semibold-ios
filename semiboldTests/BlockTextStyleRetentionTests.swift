@@ -18,7 +18,7 @@ struct BlockTextStyleRetentionTests {
             onTextChange: { _ in },
             onEnter: { _ in },
             onBackspaceAtStart: {},
-            cursorOffsetToApply: .constant(nil)
+            selectionToApply: .constant(nil)
         )
         let textView = UITextView()
         textView.text = text
