@@ -11,6 +11,7 @@ import Testing
 /// `HomeViewModel.load()` does (`children(of:)` / `documents(in:)`), all
 /// against a throwaway in-memory database so the on-disk
 /// `semibold.sqlite` is never touched.
+@MainActor
 struct FolderDocumentPersistenceTests {
     /// A fresh, fully-migrated in-memory database for one test.
     private func makeStore() throws -> CoreDataTestStore {

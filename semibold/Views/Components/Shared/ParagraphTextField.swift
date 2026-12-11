@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// A growing, multi-line text input for a single paragraph block.
 ///
@@ -73,10 +74,8 @@ struct ParagraphTextField: UIViewRepresentable {
     /// to `nil` once it's been applied.
     @Binding var cursorOffsetToApply: Int?
 
-    /// The `UIFont` for this field's current `textStyle`/`isMonospaced` —
-    /// a monospaced font for `.codeBlock` blocks, or the system font at
-    /// `textStyle`'s size/weight otherwise.
-    private var font: UIFont {
+    /// Monospaced for code blocks, otherwise the system font at `textStyle`'s size/weight.
+    var baseFont: UIFont {
         if isMonospaced {
             return UIFont.monospacedSystemFont(ofSize: textStyle.size, weight: textStyle.weight.uiFontWeight)
         }
@@ -86,13 +85,14 @@ struct ParagraphTextField: UIViewRepresentable {
     func makeUIView(context: Context) -> UITextView {
         let textView = IndentableTextView()
         textView.delegate = context.coordinator
-        textView.font = font
+        textView.font = baseFont
         textView.backgroundColor = .clear
         textView.textColor = UIColor(textColor)
         textView.isScrollEnabled = false
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
         textView.text = text
+        restyle(textView)
         textView.onIndent = onIndent
         textView.onOutdent = onOutdent
         BlockTextViewRegistry.shared.register(blockId: blockId, textView: textView)
@@ -123,18 +123,22 @@ struct ParagraphTextField: UIViewRepresentable {
             indentableTextView.onOutdent = onOutdent
         }
 
+        var needsRestyle = false
         if uiView.text != text {
-            uiView.text = text
+            replaceText(in: uiView, coordinator: context.coordinator)
+            needsRestyle = true
         }
 
-        let font = font
-        if uiView.font != font {
-            uiView.font = font
-        }
-
+        // UITextView.font/textColor read index 0, which may be a dimmed delimiter.
         let color = UIColor(textColor)
-        if uiView.textColor != color {
-            uiView.textColor = color
+        if context.coordinator.appliedFont != baseFont || context.coordinator.appliedColor != color {
+            context.coordinator.appliedFont = baseFont
+            context.coordinator.appliedColor = color
+            needsRestyle = true
+        }
+
+        if needsRestyle {
+            restyle(uiView)
         }
 
         if let offset = cursorOffsetToApply {
@@ -144,6 +148,34 @@ struct ParagraphTextField: UIViewRepresentable {
                 cursorOffsetToApply = nil
             }
         }
+    }
+
+    /// Assigning text moves the caret to the end; keep it where the user was.
+    func replaceText(in textView: UITextView, coordinator: Coordinator? = nil) {
+        // Assigning text would cancel composition; hold the push until it ends.
+        guard textView.markedTextRange == nil else {
+            coordinator?.deferredExternalText = text
+            return
+        }
+        coordinator?.deferredExternalText = nil
+        let selection = textView.selectedRange
+        textView.text = text
+        let length = textView.text.utf16.count
+        let location = min(selection.location, length)
+        textView.selectedRange = NSRange(location: location, length: min(selection.length, length - location))
+    }
+
+    /// Code blocks are literal text, so they skip inline styling.
+    func restyle(_ textView: UITextView) {
+        guard textView.markedTextRange == nil else { return }
+        let base = InlineMarkdownStyler.baseAttributes(font: baseFont, color: UIColor(textColor))
+        let spans = isMonospaced ? [] : InlineMarkdownParser.parse(textView.text)
+        textView.textStorage.beginEditing()
+        InlineMarkdownStyler.apply(
+            to: textView.textStorage, baseFont: baseFont, baseColor: UIColor(textColor), spans: spans
+        )
+        textView.textStorage.endEditing()
+        textView.typingAttributes = base
     }
 
     func makeCoordinator() -> Coordinator {
@@ -177,6 +209,8 @@ struct ParagraphTextField: UIViewRepresentable {
     /// letting it insert a newline.
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ParagraphTextField
+        var appliedFont: UIFont?
+        var appliedColor: UIColor?
 
         init(_ parent: ParagraphTextField) {
             self.parent = parent
@@ -202,7 +236,27 @@ struct ParagraphTextField: UIViewRepresentable {
             return false
         }
 
+        var deferredExternalText: String?
+
+        /// Styling is skipped while composing; catch up once the syllable commits.
+        func compositionDidEnd(_ textView: UITextView) {
+            guard textView.markedTextRange == nil else { return }
+            if let deferred = deferredExternalText {
+                deferredExternalText = nil
+                // Binding was overwritten by the composing text; the external value wins.
+                parent.text = deferred
+                parent.replaceText(in: textView, coordinator: self)
+                parent.onTextChange(deferred)
+            }
+            parent.restyle(textView)
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            compositionDidEnd(textView)
+        }
+
         func textViewDidChange(_ textView: UITextView) {
+            parent.restyle(textView)
             parent.text = textView.text
             parent.onTextChange(textView.text)
         }
@@ -238,6 +292,37 @@ struct ParagraphTextField: UIViewRepresentable {
 final class IndentableTextView: UITextView {
     var onIndent: (() -> Void)?
     var onOutdent: (() -> Void)?
+
+    var pasteboard: UIPasteboard = .general
+
+    override func copy(_ sender: Any?) {
+        writeSelectionAsPlainText()
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let range = selectedTextRange, !range.isEmpty else { return }
+        writeSelectionAsPlainText()
+        deleteBackward()
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let string = pasteboard.string, !string.isEmpty else {
+            super.paste(sender)
+            return
+        }
+        insertText(string)
+    }
+
+    private func writeSelectionAsPlainText() {
+        guard selectedRange.length > 0 else { return }
+        let selected = (text as NSString).substring(with: selectedRange)
+        pasteboard.setItems([[UTType.utf8PlainText.identifier: selected]])
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        (delegate as? ParagraphTextField.Coordinator)?.compositionDidEnd(self)
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         var commands: [UIKeyCommand] = []

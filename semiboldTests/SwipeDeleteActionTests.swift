@@ -9,6 +9,7 @@ import Testing
 /// Covers both `HomeViewModel` (root-level lists) and
 /// `FolderContentsViewModel` (a folder's nested lists), since both drive
 /// the same `FolderRow`/`DocumentRow` swipe actions.
+@MainActor
 struct SwipeDeleteActionTests {
     private func makeStore() throws -> CoreDataTestStore {
         try CoreDataTestStore()

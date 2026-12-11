@@ -5,6 +5,7 @@ import Testing
 /// Tests for `RenameDocumentViewModel`, which drives the "편집" swipe
 /// action's rename sheet for a document row (`Planning_9_SwipeActionFlow`,
 /// NO-003 §3.2).
+@MainActor
 struct RenameDocumentViewModelTests {
     private func makeStore() throws -> CoreDataTestStore {
         try CoreDataTestStore()

@@ -8,6 +8,7 @@ import Testing
 /// `STORAGE_ARCHITECTURE.md` §6's "콘텐츠 생성·수정은 하나의 트랜잭션에서
 /// 처리한다" applied to `DocumentItemRepository`/`TextItemRepository`/
 /// `TextMarkRepository`.
+@MainActor
 struct NSManagedObjectContextTransactionTests {
     private func makeStore() throws -> CoreDataTestStore {
         try CoreDataTestStore()
