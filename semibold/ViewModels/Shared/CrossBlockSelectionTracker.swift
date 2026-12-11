@@ -9,6 +9,14 @@ final class CrossBlockSelectionTracker {
 
     private(set) var isDragging = false
 
+    /// True while the selection menu is up, so taps on the menu don't cancel the selection it acts on.
+    @ObservationIgnored var isMenuVisible = false
+
+    /// Menu paging (the chevron) dismisses and re-presents the menu, so taps stay ignored briefly after any visibility change.
+    @ObservationIgnored var menuTapGraceUntil = Date.distantPast
+
+    var ignoresCancelTaps: Bool { isMenuVisible || Date() < menuTapGraceUntil }
+
     var isActive: Bool { anchor != nil }
 
     func beginSelection(at location: DocumentTextLocation) {
@@ -20,6 +28,15 @@ final class CrossBlockSelectionTracker {
     func extendSelection(to location: DocumentTextLocation) {
         guard isActive else { return }
         current = location
+    }
+
+    func replaceRange(with range: CrossBlockSelectionRange, order: BlockOrder) {
+        var backward = false
+        if let anchor, let current, let forward = order.isOrdered(anchor, atOrBefore: current) {
+            backward = !forward
+        }
+        anchor = backward ? range.end : range.start
+        current = backward ? range.start : range.end
     }
 
     func endSelection() {

@@ -15,6 +15,10 @@ final class BlockTextViewRegistry {
         textViewsByBlockId.removeValue(forKey: blockId)
     }
 
+    func contains(_ textView: UITextView) -> Bool {
+        textViewsByBlockId.values.contains { $0.textView === textView }
+    }
+
     func textView(for blockId: String) -> UITextView? {
         textViewsByBlockId[blockId]?.textView
     }

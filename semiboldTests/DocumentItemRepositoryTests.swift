@@ -6,6 +6,7 @@ import Testing
 /// behavior against a throwaway in-memory database. A full rewrite of the
 /// repository test suite happens in a later brief (`tasks/NO-005.md`
 /// phase 6); this only proves the repository written in this brief works.
+@MainActor
 struct DocumentItemRepositoryTests {
     private func makeStore() throws -> CoreDataTestStore {
         try CoreDataTestStore()

@@ -49,7 +49,7 @@ struct BlockRowChrome: View {
     let item: DocumentItem
     let content: TextContent
     var focusedBlockId: FocusState<String?>.Binding
-    @Binding var cursorOffsetToApply: Int?
+    @Binding var selectionToApply: NSRange?
 
     /// This kind's typography — e.g. `HeadingBlockView` maps
     /// `content.headingLevel` to `AppTheme.Typography.heading1`/
@@ -189,7 +189,7 @@ struct BlockRowChrome: View {
                     },
                     onIndent: onIndent,
                     onOutdent: onOutdent,
-                    cursorOffsetToApply: focusedBlockId.wrappedValue == item.id ? $cursorOffsetToApply : .constant(nil)
+                    selectionToApply: focusedBlockId.wrappedValue == item.id ? $selectionToApply : .constant(nil)
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .focused(focusedBlockId, equals: item.id)
